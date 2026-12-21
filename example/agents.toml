@@ -1,0 +1,16 @@
+timeout_minutes = 5
+max_attempts = 3
+
+[agents.coder]
+command = ["python", "../scripted_agent.py"]
+folder = "app"
+skills = ["python"]
+budget = 20_000
+# The task is done when this program ends well, whatever the agent says.
+check = ["python", "../check_app.py"]
+
+[agents.writer]
+command = ["python", "../scripted_agent.py"]
+folder = "guide"
+skills = ["writing"]
+budget = 10_000

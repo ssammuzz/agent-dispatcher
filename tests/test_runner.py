@@ -177,6 +177,20 @@ def test_protected_files_cannot_change(setup, repository):
     assert result(repository, "README.md") == "Start"
 
 
+def test_only_the_agent_gets_the_secrets(setup, repository):
+    """The check runs what the agent wrote, and that code could send a key somewhere."""
+    show = "import os; print(os.environ.get('KEY'))"
+    script = f"{show}\n{WRITE}"
+    prepare = (sys.executable, "-c", show)
+    runner, *_ = setup(TASK_A, script, check=show, setup=prepare, secrets={"KEY": "abc"})
+    runner.run()
+    [logs] = (runner.config.state / "logs").iterdir()
+    texts = {
+        name: (logs / f"{name}.log").read_text().strip() for name in ("setup", "agent", "check")
+    }
+    assert texts == {"setup": "None", "agent": "abc", "check": "None"}
+
+
 def test_setup_runs_before_the_agent(setup, repository):
     runner, *_ = setup(TASK_A, "open('b.txt', 'w').write(open('a.txt').read())")
     prepare = (sys.executable, "-c", "open('a.txt', 'w').write('ready')")

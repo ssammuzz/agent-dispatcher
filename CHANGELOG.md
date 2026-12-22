@@ -1,5 +1,12 @@
 # Changes
 
+## 0.5.0
+
+- Security: the check and the setup no longer get the variables of `environment`.
+  They run code that an agent could have written, and that code could read a key.
+- Security: the local agent does not send its key to another address if the server
+  redirects it.
+
 ## 0.4.0
 
 - The local agent can review its own work with `--self-review`, or have only a

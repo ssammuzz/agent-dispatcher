@@ -5,7 +5,7 @@ import shutil
 import sys
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent_dispatcher.adapters import ADAPTERS, CUSTOM, Adapter
@@ -48,6 +48,8 @@ class AgentConfig:
     setup: tuple[str, ...] = ()
     check: tuple[str, ...] = ()
     protected: tuple[str, ...] = ()
+    # Only for the agent. The setup and the check run code that an agent could have written.
+    secrets: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +105,8 @@ def _agent(name: str, values: object, base: Path) -> AgentConfig:
         budget=reader.positive("tokens_per_day"),
         budget_usd=reader.positive("usd_per_day", None),
         workers=reader.positive("workers", 1),
-        environment=_environment(name, reader.words("environment", ())),
+        environment={name: os.environ[name] for name in ENVIRONMENT if name in os.environ},
+        secrets=_secrets(name, reader.words("environment", ())),
         setup=_program(name, reader.words("setup", ())),
         check=_program(name, reader.words("check", ())),
         protected=reader.words("protected", ()),
@@ -127,11 +130,10 @@ def _command(reader: "_Reader") -> tuple[Adapter, tuple[str, ...]]:
     return adapter, _program(reader.name, (*adapter.command, *arguments))
 
 
-def _environment(name: str, extra: tuple[str, ...]) -> dict[str, str]:
-    if missing := [variable for variable in extra if variable not in os.environ]:
+def _secrets(name: str, variables: tuple[str, ...]) -> dict[str, str]:
+    if missing := [variable for variable in variables if variable not in os.environ]:
         raise ConfigError(f"{name}: the variable {missing[0]} is not set")
-    wanted = {*ENVIRONMENT, *extra}
-    return {key: value for key, value in os.environ.items() if key in wanted}
+    return {variable: os.environ[variable] for variable in variables}
 
 
 def _program(name: str, words: tuple[str, ...]) -> tuple[str, ...]:

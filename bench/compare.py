@@ -18,7 +18,6 @@ import sys
 import tomllib
 from dataclasses import asdict, dataclass
 from datetime import date
-from importlib.metadata import version
 from pathlib import Path
 
 from chat_server import ChatServer
@@ -32,6 +31,7 @@ from agent_dispatcher.runner import Runner
 from agent_dispatcher.workspace import delete
 
 HERE = Path(__file__).resolve().parent
+PROJECT = tomllib.loads((HERE.parent / "pyproject.toml").read_text("utf-8"))["project"]
 TASKS = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))
 ARGUMENTS = dict(zip(WAYS, ([], ["--self-review"], ["--plan"], ["--team"]), strict=True))
 # Enough to start another attempt while there are tokens left.
@@ -220,7 +220,7 @@ def compare(options: argparse.Namespace, settings: Settings) -> None:
         "options": settings.options,
         "tokens": settings.tokens,
         "minutes": settings.minutes,
-        "version": version("agent-dispatcher"),
+        "version": PROJECT["version"],
         "computer": computer(),
     }
     file = options.folder / "results.jsonl"

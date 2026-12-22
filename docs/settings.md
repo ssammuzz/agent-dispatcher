@@ -29,7 +29,7 @@ The name in `[agents.name]` signs its commits.
 | `check` | optional | Decides if the task is done. Without it, any change is accepted |
 | `setup` | optional | Runs before the agent in each copy, for example `["npm", "ci"]` |
 | `protected` | optional | Files and folders that it cannot change |
-| `environment` | optional | Extra variables that it needs, such as a key |
+| `environment` | optional | Extra variables that it needs, such as a key. Only the agent gets them |
 
 In `check`, `{task}` is the id of the task. In the command of the agent, `{attempt}`
 is 1 for the first attempt, 2 for the next one and so on. In all of them, `{folder}`
@@ -37,7 +37,8 @@ is the folder of `agents.toml`. A check that lives there is out of the reach of 
 that only changes its copy.
 
 Agents do not get all the variables of your computer. They get the usual ones,
-such as `PATH` and `HOME`, and the ones in `environment`.
+such as `PATH` and `HOME`, and the ones in `environment`. The setup and the check only
+get the usual ones, because they run code that an agent could have written.
 
 The copies only have the files that Git knows. If your tests need installed
 packages, use `setup`.

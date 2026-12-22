@@ -4,9 +4,11 @@ import json
 import shutil
 import subprocess
 import sys
+from xml.etree import ElementTree
 
 import pytest
 from cases import failures
+from chart import tasks_chart, tokens_chart
 from compare import TASKS
 from judge import HERE, cases, judge
 from report import Result, difference, load, summary
@@ -206,3 +208,18 @@ def test_results_are_json(tmp_path):
     assert {"model", "options", "tokens", "computer", "version", "date"} <= json.loads(
         lines[0]
     ).keys()
+
+
+def test_charts_have_one_mark_for_each_run():
+    ways = {"one agent": [False, True], "team": [True, True]}
+    runs = {
+        ("a <model>", way): [
+            result_of("split", solved, way, input=100 * number)
+            for number, solved in enumerate(results)
+        ]
+        for way, results in ways.items()
+    }
+    for chart in (tasks_chart(runs), tokens_chart(runs)):
+        ElementTree.fromstring(chart)  # It is valid, even with symbols in the names.
+        assert chart.count("<circle") == 4 + 2  # Two more explain the marks.
+        assert chart.count("mark solved") == 3 + 1

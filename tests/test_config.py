@@ -85,6 +85,10 @@ def test_local_model(load):
     text = AGENT.replace(f"command = [{PYTHON}, '-V']", "agent = 'local'\nurl = 'u'\nmodel = 'm'")
     [agent] = load(text).agents
     assert agent.command[1:] == ("-P", "-m", "agent_dispatcher.local", "--url", "u", "--model", "m")
+    # A small model copies its discarded change. The other agents do see it.
+    assert not agent.show_discarded
+    assert load(AGENT).agents[0].show_discarded
+    assert load(text + "show_discarded = true\n").agents[0].show_discarded
 
 
 def test_folder_of_the_file_can_be_used_in_the_commands(load, tmp_path):

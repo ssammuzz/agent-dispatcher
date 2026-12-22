@@ -149,14 +149,21 @@ flowchart LR
 | --- | --- | --- |
 | The dispatcher | Tests on Linux and Windows, with scripts as agents | They run on every change |
 | Claude Code, Codex and OpenCode | The real programs, with a server that gives fixed answers instead of a model | They run on every change, on Linux |
-| Real AI models | **Not measured yet** | |
+| Two real models, Qwen3.5-4B and Swift-Qwen4-35B | 1,200 runs of 12 small Python tasks | [The report](docs/evaluation.md) |
 
-So this shows that the tool calls the real programs, collects their work and
-reads what they used. It does not show how good any model is.
+### One agent or a team?
 
-`bench/` is ready to answer a question with a real model: with the same limit of
-tokens, does a team of a planner, a coder and a reviewer solve more tasks than
-one agent? See [bench/README.md](bench/README.md).
+![Share of the runs that each way solved, with each model](docs/evaluation/solved.svg)
+
+With the same limit of tokens, a team of a planner, a coder and a reviewer with a
+small model solved 36% of the runs. One agent with a larger model solved 78%.
+With the larger model, the roles did not clearly help, and they used more tokens.
+
+It also changed this tool. The small model copied its own discarded work, with the
+same mistake, so now local models do not see it.
+
+Twelve short tasks are not enough to generalize. [The report](docs/evaluation.md)
+has the method, the mistakes that were found, the failures and the limits.
 
 ```bash
 git clone https://github.com/ssammuzz/agent-dispatcher

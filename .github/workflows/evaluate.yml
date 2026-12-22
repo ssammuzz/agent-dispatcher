@@ -1,7 +1,7 @@
 name: Evaluate a small model
 
-# Compares one agent with a team, using Qwen3.5-4B on the processors of GitHub. It takes a while,
-# so it only runs by hand or in a branch made for it.
+# Repeats the part of docs/evaluation.md that uses Qwen3.5-4B, on the processors of GitHub. It
+# takes several hours, so it only runs by hand or in a branch made for it.
 on:
   workflow_dispatch:
   push:
@@ -54,7 +54,8 @@ jobs:
       max-parallel: 12
       matrix:
         # The first repeat and the last one of each job, so that none takes too long.
-        repeats: ["1 3", "4 6", "7 10"]
+        repeats: ["1 5", "6 10"]
+        way: [one agent, clean retries, self-review, plan first, team]
         task: [duration, pages, split, money, version, repeats, words, latest, order, template, totals, limit]
     steps:
       - uses: actions/checkout@v7
@@ -81,7 +82,8 @@ jobs:
           python bench/compare.py --url http://127.0.0.1:8080/v1 --model qwen3.5-4b \
             --options '{"temperature": 0.7, "top_p": 0.8, "top_k": 20, "max_tokens": 3000}' \
             --server "llama.cpp ${LLAMA_CPP:0:7} on a GitHub runner, $MODEL, MTP draft" \
-            --tasks "${{ matrix.task }}" --first "${REPEATS% *}" --repeats "${REPEATS#* }"
+            --tasks "${{ matrix.task }}" --first "${REPEATS% *}" --repeats "${REPEATS#* }" \
+            --ways "${{ matrix.way }}"
         env:
           REPEATS: ${{ matrix.repeats }}
       - if: always()
@@ -92,7 +94,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: results-${{ matrix.task }} ${{ matrix.repeats }}
+          name: results-${{ matrix.task }} ${{ matrix.way }} ${{ matrix.repeats }}
           path: |
             bench-results
             !bench-results/**/.git/**

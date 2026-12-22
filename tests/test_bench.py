@@ -298,3 +298,13 @@ def test_charts_have_one_mark_for_each_way():
     assert ">50%<" in solved
     assert ">1,500<" in tokens
     assert "None was solved" in tokens
+
+
+def test_the_published_results_are_complete():
+    settings, runs = load(sorted((HERE / "results").glob("*/results.jsonl")))
+    assert [setting["answers"] for setting in settings] == ["real", "real"]
+    assert len(runs) == 2 * len(WAYS)
+    everything = {(task, repeat) for task in TASKS for repeat in range(1, 11)}
+    for results in runs.values():
+        assert len(results) == len(everything)
+        assert {(result.task, result.repeat) for result in results} == everything

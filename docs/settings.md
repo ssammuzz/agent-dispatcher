@@ -29,7 +29,7 @@ The name in `[agents.name]` signs its commits.
 | `check` | optional | Decides if the task is done. Without it, any change is accepted |
 | `setup` | optional | Runs before the agent in each copy, for example `["npm", "ci"]` |
 | `protected` | optional | Files and folders that it cannot change |
-| `show_discarded` | `true` | After a failure, the next attempt sees the change that was discarded. A small model can copy it again, and then `false` works better |
+| `show_discarded` | `true`, or `false` for `"local"` | After a failure, the next attempt sees the change that was discarded. [Small models copy it](evaluation.md) |
 | `environment` | optional | Extra variables that it needs, such as a key. Only the agent gets them |
 
 In `check`, `{task}` is the id of the task. In the command of the agent, `{attempt}`

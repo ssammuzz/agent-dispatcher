@@ -5,8 +5,8 @@ reviews it. It sounds right, but each role uses tokens that one agent could spen
 on trying again. This compares both, with the same model and the same limit of
 tokens for each task.
 
-> **There are no results yet.** The first ones, with a small model, are being
-> collected.
+**[The results](../docs/evaluation.md)**, with 1,200 runs of two models. The data is in
+[results/](results).
 
 ## How it works
 
@@ -24,12 +24,13 @@ tokens for each task.
 | Way | What happens in each attempt |
 | --- | --- |
 | `one agent` | It writes the program |
+| `clean retries` | The same, but after a failure it does not see its discarded program |
 | `self-review` | It writes the program, and reads it again against the task, twice at most |
 | `plan first` | A planner says what to do, and a coder writes the program |
 | `team` | The same, and then a reviewer looks for mistakes and the coder can fix them |
 
-The two in the middle say which part of a team helps. `self-review` was added after
-seeing the first results of the other two, and `plan first` after that.
+The three in the middle say which part of a team helps. They were added after seeing the
+first results of the other two.
 
 ## The programs of the agents run apart
 
@@ -59,8 +60,9 @@ or more. Ollama uses a shorter one unless you change it, and then the model does
 not see the whole task.
 
 Each result is saved, so you can stop it and continue later with the same command.
-`python bench/report.py` joins the results of several models or computers in one
-table, `chart.py` draws them, and `reviews.py` says if the reviews helped. To try it without a model, use `--simulated`.
+`report.py` joins the results of several models or computers in one table, `chart.py`
+draws them, and `reviews.py` says if the reviews helped. To try it without a model, use
+`--simulated`.
 
 [evaluate.yml](../.github/workflows/evaluate.yml) runs it with Qwen3.5-4B on the
 computers of GitHub. In a copy of this repository, start it from the Actions tab.
@@ -68,7 +70,7 @@ computers of GitHub. In a copy of this repository, start it from the Actions tab
 ## What it cannot say
 
 - With 12 tasks, only a big difference means something. Three repeats were not
-  enough: two ways that start in the same way got 4 and 9 right programs of 33.
+  enough: with ten, the order of the ways changed.
 - The tasks are one short Python file each. In a big project, a team could do
   better or worse.
 - The roles use the same model. A team that mixes models is another question.

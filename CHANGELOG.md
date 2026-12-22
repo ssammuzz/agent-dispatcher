@@ -2,9 +2,10 @@
 
 ## 0.4.0
 
-- The local agent can review its own work, with `--self-review`.
-- `bench/` compares that too. Without it, a team could win only because it looks at
-  the program twice, and not because of its roles.
+- The local agent can review its own work with `--self-review`, or have only a
+  planner with `--plan`.
+- `bench/` compares those too, to know which part of a team helps.
+- `bench/reviews.py` finds out if the reviews helped.
 
 ## 0.3.0
 

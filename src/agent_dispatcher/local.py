@@ -133,11 +133,16 @@ def work_and_review(model: Model, task: str) -> None:
             break
 
 
-def work_as_team(model: Model, task: str) -> None:
-    """A planner, a coder and a reviewer. The coder gets one chance to fix the review."""
+def work_with_plan(model: Model, task: str) -> None:
+    """A planner and a coder."""
     plan = model.ask(PLANNER, f"{read_files()}\n\nTASK:\n{task}")
     print(f"PLAN\n{plan}\n")
     work_alone(model, f"{task}\n\nPLAN:\n{plan}")
+
+
+def work_as_team(model: Model, task: str) -> None:
+    """A planner, a coder and a reviewer. The coder gets one chance to fix the review."""
+    work_with_plan(model, task)
     review = model.ask(REVIEWER, f"{read_files()}\n\nTASK:\n{task}")
     print(f"REVIEW\n{review}\n")
     if "APPROVED" not in review:
@@ -151,12 +156,19 @@ def main() -> int:
     parser.add_argument("--options", type=json.loads, default={"temperature": 0.2}, metavar="JSON")
     ways = parser.add_mutually_exclusive_group()
     ways.add_argument("--self-review", action="store_true", help="the agent checks its own work")
+    ways.add_argument("--plan", action="store_true", help="planner and coder")
     ways.add_argument("--team", action="store_true", help="planner, coder and reviewer")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     task = sys.stdin.buffer.read().decode("utf-8")
     model = Model(options.url, options.model, options.options)
-    work = work_and_review if options.self_review else work_as_team if options.team else work_alone
+    work = work_alone
+    if options.self_review:
+        work = work_and_review
+    elif options.plan:
+        work = work_with_plan
+    elif options.team:
+        work = work_as_team
     try:
         work(model, task)
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as error:

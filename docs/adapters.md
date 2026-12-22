@@ -57,6 +57,7 @@ with the chat API of OpenAI. The `url` is the part before `/chat/completions`:
 | --- | --- |
 | `"--options", '{"temperature": 0.7}'` | Goes to the server with every question |
 | `"--self-review"` | The agent reads its own work again before it finishes, twice at most |
+| `"--plan"` | Uses the model as a planner and a coder |
 | `"--team"` | Uses the model as a planner, a coder and a reviewer |
 
 If your server needs a key, put it in the variable `LOCAL_MODEL_KEY` and add its

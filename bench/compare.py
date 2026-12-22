@@ -1,4 +1,4 @@
-"""Compares one agent, one that checks its own work, and a team of three.
+"""Compares one agent, one that checks its own work, one with a planner, and a team of three.
 
 All of them use the same model and have the same limit of tokens.
 
@@ -33,7 +33,7 @@ from agent_dispatcher.workspace import delete
 
 HERE = Path(__file__).resolve().parent
 TASKS = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))
-ARGUMENTS = dict(zip(WAYS, ([], ["--self-review"], ["--team"]), strict=True))
+ARGUMENTS = dict(zip(WAYS, ([], ["--self-review"], ["--plan"], ["--team"]), strict=True))
 # Enough to start another attempt while there are tokens left.
 ESTIMATE = 1000
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
-WAYS = ("one agent", "self-review", "team")
+WAYS = ("one agent", "self-review", "plan first", "team")
 
 
 @dataclass(frozen=True, slots=True)

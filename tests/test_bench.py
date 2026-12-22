@@ -125,6 +125,9 @@ class TestJudge:
         right, text = run("print('x' * 5_000_000)")
         assert not right
         assert len(text) <= 1_000_000
+        monkeypatch.setattr("judge.LIMITS", ("--cpu=1",))
+        assert run("while True: pass") == (False, "it went over a limit of time or memory")
+        monkeypatch.setattr("judge.LIMITS", ())
         monkeypatch.setattr("judge.SECONDS", 1)
         assert run("while True: pass") == (False, "it took too long")
 

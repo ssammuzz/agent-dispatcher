@@ -9,6 +9,8 @@ passes. Python, with no dependencies.
 An agent saying "done" proves nothing. Here, a task is done when a command that
 you choose, such as your tests, ends without errors.
 
+**[See it step by step, with the results of the study](https://samuelmolina.pages.dev/projects/agent-dispatcher/)**
+
 ![The dashboard after the demo: three tasks done, one waiting, and a list of attempts](docs/dashboard.png)
 
 ## Try it

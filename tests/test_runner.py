@@ -98,10 +98,21 @@ def test_prompt_can_be_an_argument(setup, repository):
     assert result(repository, "prompt.txt") == 'Say "hi" & $HOME'
 
 
+def test_agent_can_know_the_number_of_the_attempt(setup, repository):
+    script = "import sys; open('a.txt', 'w').write(' '.join(sys.argv[1:]))"
+    note = "- [ ] a | About {attempt} | python | p1 | 10"
+    check = "assert open('a.txt').read().startswith('seed=2')"
+    runner, *_ = setup(note, script, check=check, arguments=["seed={attempt}", "{prompt}"])
+    runner.run()
+    assert result(repository, "a.txt").startswith("seed=2 About {attempt}")
+
+
 def test_a_failed_check_is_explained_to_the_next_attempt(setup, repository):
     """The agent always says that it finished, and only does it right when it is told."""
     script = (
-        "import sys; told = 'Use a capital letter' in sys.stdin.read()\n"
+        "import sys, os, pathlib; prompt = sys.stdin.read()\n"
+        "pathlib.Path('{shared}', os.path.basename(os.getcwd())).write_text(prompt)\n"
+        "told = 'Use a capital letter' in prompt\n"
         "open('a.txt', 'w').write('Hello' if told else 'hello')"
     )
     check = (
@@ -117,8 +128,25 @@ def test_a_failed_check_is_explained_to_the_next_attempt(setup, repository):
         "a: done",
     ]
     assert result(repository, "a.txt") == "Hello"
+    first, second = (path.read_text() for path in sorted(setup.shared.iterdir()))
+    assert "discarded" not in first
+    assert "the check failed (exit code 1)" in second
+    assert "+hello" in second
     # Nothing of the failed attempt reached the branch.
     assert git(repository, "rev-list", "--count", "agents") == "2"
+
+
+def test_a_long_change_is_not_repeated_to_the_next_attempt(setup):
+    script = (
+        "import sys, os, pathlib\n"
+        "pathlib.Path('{shared}', os.path.basename(os.getcwd())).write_text(sys.stdin.read())\n"
+        "open('a.txt', 'w').write('hello\\n' * 2000)"
+    )
+    runner, *_ = setup(TASK_A, script, check="raise SystemExit('Too long')", max_attempts=2)
+    runner.run()
+    _, second = (path.read_text() for path in sorted(setup.shared.iterdir()))
+    assert "Too long" in second
+    assert "hello" not in second
 
 
 def test_task_is_blocked_and_the_next_one_waits(setup, tmp_path):
@@ -222,12 +250,25 @@ def in_background(runner, watch=False):
     return worker
 
 
+def add(note, text):
+    """Windows does not open the note in the instant when the dispatcher replaces it."""
+
+    def written():
+        try:
+            with note.open("a", encoding="utf-8") as file:
+                file.write(text)
+        except PermissionError:
+            return False
+        return True
+
+    wait_for(written)
+
+
 def test_new_tasks_are_taken_while_it_runs(setup):
     runner, path, _ = setup(TASK_A, WAIT)
     worker = in_background(runner)
     wait_for(lambda: "[/] a" in path.read_text("utf-8"))
-    with path.open("a", encoding="utf-8") as file:
-        file.write(TASK_B)
+    add(path, TASK_B)
     (setup.shared / "go").touch()
     worker.join(20)
     assert path.read_text("utf-8").count("[x]") == 2
@@ -237,8 +278,7 @@ def test_mistake_in_the_note_does_not_stop_the_work(setup):
     runner, path, said = setup(TASK_A, WAIT)
     worker = in_background(runner)
     wait_for(lambda: "[/] a" in path.read_text("utf-8"))
-    with path.open("a", encoding="utf-8") as file:
-        file.write("- [ ] b | half written\n")
+    add(path, "- [ ] b | half written\n")
     wait_for(lambda: any("line 2" in message for message in said))
     (setup.shared / "go").touch()
     worker.join(20)

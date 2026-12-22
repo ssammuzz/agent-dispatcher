@@ -83,8 +83,11 @@ def test_logs_of_an_attempt(dashboard):
     folder.mkdir(parents=True)
     (folder / "agent.log").write_text("<script>hello</script>", "utf-8")
     (folder / "check.log").write_text("bad", "utf-8")
+    (folder / "change.diff").write_text("+x", "utf-8")
     response, body = get(dashboard, "/logs/7")
-    assert body == "=== agent ===\n<script>hello</script>\n\n=== check ===\nbad"
+    assert (
+        body == "=== agent ===\n<script>hello</script>\n\n=== check ===\nbad\n\n=== change ===\n+x"
+    )
     assert response.getheader("Content-Type") == "text/plain; charset=utf-8"
     assert response.getheader("X-Content-Type-Options") == "nosniff"
 

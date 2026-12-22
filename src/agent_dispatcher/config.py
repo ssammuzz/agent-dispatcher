@@ -14,6 +14,7 @@ from agent_dispatcher.workspace import is_repository
 
 PROMPT = "{prompt}"
 TASK = "{task}"
+ATTEMPT = "{attempt}"
 FOLDER = "{folder}"
 # With -P, the files of the repository cannot replace the modules of Python.
 LOCAL = (sys.executable, "-P", "-m", "agent_dispatcher.local")

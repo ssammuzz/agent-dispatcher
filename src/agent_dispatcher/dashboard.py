@@ -55,10 +55,11 @@ class Dashboard(ThreadingHTTPServer):
         if not folders:
             return None
         parts = []
-        for name in ("setup", "agent", "agent.errors", "check"):
-            path = folders[0] / f"{name}.log"
+        for name in ("setup.log", "agent.log", "agent.errors.log", "check.log", "change.diff"):
+            path = folders[0] / name
             if path.is_file() and (text := path.read_text("utf-8", "replace").strip()):
-                parts.append(f"=== {name} ===\n{text[-LOG_CHARACTERS:]}")
+                title = name.rpartition(".")[0]
+                parts.append(f"=== {title} ===\n{text[-LOG_CHARACTERS:]}")
         return "\n\n".join(parts) or "Nothing was written."
 
     def _tasks(self) -> dict:

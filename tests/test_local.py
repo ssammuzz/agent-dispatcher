@@ -38,6 +38,18 @@ def test_writes_the_files_that_the_model_answers(repository):
     assert "FILE: README.md\n```\nStart\n```" in message
     assert message.endswith("TASK:\nWrite a.py")
     assert usage(result)["input"] > 0 and usage(result)["output"] > 0
+    last = json.loads(result.stdout.splitlines()[-1])
+    assert last["calls"] == 1 and last["seconds"] > 0
+
+
+def test_options_and_key_go_to_the_server(repository, monkeypatch):
+    monkeypatch.setenv("LOCAL_MODEL_KEY", "abc")
+    options = {"temperature": 0.7, "chat_template_kwargs": {"enable_thinking": False}}
+    with ChatServer(lambda role, message: FILE.format("a.py", "x = 1\n")) as chat:
+        run(repository, chat.url, "--options", json.dumps(options))
+    [request] = chat.requests
+    assert request.items() >= (options | {"model": "fixed", "key": "Bearer abc"}).items()
+    assert request["program"].startswith("agent-dispatcher")
 
 
 def test_team_plans_writes_and_reviews(repository):

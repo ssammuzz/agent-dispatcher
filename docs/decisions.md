@@ -36,7 +36,8 @@ minutes. An agent that ends well but does bad work does use up an attempt.
 
 **The next attempt knows what went wrong.** It gets the reason and the end of the
 output of the check. A new attempt with the same words tends to end in the same
-mistake.
+mistake. It also gets the discarded change, if it is short: its copy was deleted,
+and the agent would have to guess what it did.
 
 **Real tokens count, and estimates fill the gaps.** Before a task starts, the
 only number is the estimate, so that is what is reserved. At the end, the agent
@@ -85,5 +86,6 @@ where changes are made.
   is enough for the agents that one laptop can run.
 - **A real sandbox.** The copies avoid accidents, not attacks. Codex has its own
   sandbox and it is turned on. For the others, use a container or a separate user.
+  `bench/` does have one, because it runs whatever a small model writes.
 - **An agent that divides the work.** A person writes the tasks. The comparison in
   `bench/` should say first if a team is worth its tokens.

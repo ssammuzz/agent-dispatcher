@@ -1,5 +1,15 @@
 # Changes
 
+## 0.3.0
+
+- The next attempt gets the discarded change, if it is short, together with the
+  reason. The change is also in the logs and in the dashboard.
+- The local agent sends any option to the server, with `--options`. It replaces
+  `--temperature`.
+- `{attempt}` in the command of an agent is the number of the attempt.
+- `bench/` runs the programs of the agents in a sandbox, and saves how long the
+  model took, the attempts and the tokens of each result.
+
 ## 0.2.0
 
 - Claude Code, Codex, OpenCode and local models work with one line of settings,

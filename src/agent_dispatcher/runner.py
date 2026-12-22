@@ -12,19 +12,22 @@ from pathlib import Path
 
 from agent_dispatcher.adapters import Usage, read_usage
 from agent_dispatcher.board import Agent, Board
-from agent_dispatcher.config import PROMPT, TASK, AgentConfig, Config
+from agent_dispatcher.config import ATTEMPT, PROMPT, TASK, AgentConfig, Config
 from agent_dispatcher.history import History, Lock, Outcome
 from agent_dispatcher.notes import NoteError, Status, Task, parse_note, write_status
 from agent_dispatcher.processes import TOO_LONG, Processes
 from agent_dispatcher.workspace import Copy, GitError, Workspace
 
 POLL_SECONDS = 1.0
-FEEDBACK_CHARACTERS = 3000
+CHECK_CHARACTERS = 3000
+CHANGE_CHARACTERS = 6000
 
 
 @dataclass(frozen=True, slots=True)
 class Attempt:
     id: int
+    # 1 for the first one of the task.
+    number: int
     agent: AgentConfig
     task: Task
     prompt: str
@@ -135,7 +138,7 @@ class Runner:
                 id = self._history.start(task.id, agent.name, task.tokens)
                 logs = self.config.state / "logs" / f"{id:05}-{task.id}"
                 logs.mkdir()
-                attempt = Attempt(id, agent, task, self._prompt(task), logs)
+                attempt = Attempt(id, number, agent, task, self._prompt(task), logs)
                 self._unsaved[task.id] = task.status
                 self.say(f"{task.id}: {agent.name} started attempt {number}")
                 working[pool.submit(self._work, attempt)] = attempt
@@ -148,9 +151,12 @@ class Runner:
         if not failure:
             return prompt
         prompt += f"\nA previous attempt was discarded because {failure['problem']}.\n"
-        log = self.config.state / "logs" / f"{failure['id']:05}-{task.id}" / "check.log"
-        if log.is_file() and (text := log.read_text("utf-8", "replace").strip()):
-            prompt += f"The end of its output:\n\n{text[-FEEDBACK_CHARACTERS:]}\n"
+        logs = self.config.state / "logs" / f"{failure['id']:05}-{task.id}"
+        if text := _read(logs / "check.log"):
+            prompt += f"The end of its output:\n\n{text[-CHECK_CHARACTERS:]}\n"
+        # A long change would cost more to read than to write again.
+        if (text := _read(logs / "change.diff")) and len(text) <= CHANGE_CHARACTERS:
+            prompt += f"\nThis was the discarded change. It is not in the files now:\n\n{text}\n"
         return prompt
 
     def _work(self, attempt: Attempt) -> Result:
@@ -191,7 +197,11 @@ class Runner:
             return Result(Outcome.AGENT_ERROR, f"the setup failed ({problem})")
 
         in_arguments = any(PROMPT in word for word in agent.command)
-        command = tuple(word.replace(PROMPT, attempt.prompt) for word in agent.command)
+        # The prompt goes last, because a task could contain the other words.
+        command = tuple(
+            word.replace(ATTEMPT, str(attempt.number)).replace(PROMPT, attempt.prompt)
+            for word in agent.command
+        )
         problem = run(command, "agent", "" if in_arguments else attempt.prompt)
         usage = read_usage(agent.adapter, (logs / "agent.log").read_text("utf-8", "replace"))
         if problem:
@@ -201,6 +211,7 @@ class Runner:
         message = f"{attempt.task.title}\n\nTask: {attempt.task.id}"
         if not workspace.commit(copy, message, agent.name):
             return Result(Outcome.FAILED, "the agent changed nothing", usage)
+        (logs / "change.diff").write_text(workspace.difference(copy), "utf-8")
         if touched := workspace.changed(copy, agent.protected):
             return Result(Outcome.FAILED, f"the agent changed protected files: {touched}", usage)
         problem = check() or workspace.merge(
@@ -251,3 +262,7 @@ class Runner:
         if str(error) != self._note_problem:
             self._note_problem = str(error)
             self.say(f"The note has a problem, so its changes are ignored: {error}")
+
+
+def _read(path: Path) -> str:
+    return path.read_text("utf-8", "replace").strip() if path.is_file() else ""

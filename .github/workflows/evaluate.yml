@@ -1,0 +1,93 @@
+name: Evaluate a small model
+
+# Compares one agent with a team, using Qwen3.5-4B on the processors of GitHub. It takes a while,
+# so it only runs by hand or in a branch made for it.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["evaluation/**"]
+
+permissions:
+  contents: read
+
+env:
+  LLAMA_CPP: 7ccfbb8c0393097afe9a23c853d21d49446c2fc7
+  MODEL_REPOSITORY: https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c
+  MODEL: Qwen3.5-4B-Q4_K_M.gguf
+  MODEL_SHA256: 217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14
+  # Proposes tokens that the model checks. It is faster and does not change the answers.
+  DRAFT: mtp-Qwen3.5-4B-Q8_0.gguf
+  DRAFT_SHA256: ef219b855a576bc0d591b1e842824f65cb96465f658b9666d58f8ec3bcf45d3e
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: llm
+          key: llm-${{ env.LLAMA_CPP }}-${{ env.MODEL_SHA256 }}-${{ env.DRAFT_SHA256 }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git init --quiet source
+          git -C source fetch --quiet --depth 1 https://github.com/ggml-org/llama.cpp "$LLAMA_CPP"
+          git -C source checkout --quiet FETCH_HEAD
+          # One library for each kind of processor, because not every runner has the same.
+          cmake -S source -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF
+          cmake --build build --parallel 4 --target llama-server
+          mkdir -p llm
+          cp -a build/bin llm/bin
+          for file in "$MODEL" "$DRAFT"; do
+            curl --fail --silent --show-error --location --retry 3 -o "llm/$file" "$MODEL_REPOSITORY/$file"
+          done
+          printf '%s  llm/%s\n%s  llm/%s\n' "$MODEL_SHA256" "$MODEL" "$DRAFT_SHA256" "$DRAFT" | sha256sum --check
+
+  compare:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [duration, pages, split, money, version, repeats, words, latest, order, template, totals, limit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/cache/restore@v6
+        with:
+          path: llm
+          key: llm-${{ env.LLAMA_CPP }}-${{ env.MODEL_SHA256 }}-${{ env.DRAFT_SHA256 }}
+          fail-on-cache-miss: true
+      # The programs of the agents run in a sandbox, and Ubuntu needs permission for that.
+      - run: |
+          sudo apt-get install --yes --quiet bubblewrap
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          pip install --quiet -e .
+      - run: |
+          export LD_LIBRARY_PATH="$PWD/llm/bin"
+          llm/bin/llama-server --model "llm/$MODEL" --model-draft "llm/$DRAFT" --spec-type draft-mtp \
+            --spec-draft-n-max 3 --threads 4 --ctx-size 16384 --parallel 1 --cache-ram 0 --reasoning off \
+            --host 127.0.0.1 --port 8080 > server.log 2>&1 &
+          timeout 300 sh -c 'until curl --silent --fail http://127.0.0.1:8080/health; do sleep 2; done'
+      - run: |
+          python bench/compare.py --url http://127.0.0.1:8080/v1 --model qwen3.5-4b \
+            --options '{"temperature": 0.7, "top_p": 0.8, "top_k": 20, "max_tokens": 3000}' \
+            --server "llama.cpp ${LLAMA_CPP:0:7} on a GitHub runner, $MODEL, MTP draft" \
+            --tasks "${{ matrix.task }}"
+      - if: always()
+        run: |
+          cat bench-results/results.jsonl || true
+          tail -n 20 server.log
+          grep VmHWM "/proc/$(pgrep llama-server)/status"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-${{ matrix.task }}
+          path: |
+            bench-results
+            !bench-results/**/.git/**
+          include-hidden-files: true

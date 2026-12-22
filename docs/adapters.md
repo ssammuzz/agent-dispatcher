@@ -44,6 +44,19 @@ writes the files that it answers. It cannot run commands, and it refuses to writ
 outside its copy. It is for small repositories: it sends 40,000 characters of
 files at most.
 
-Add `arguments = ["--team"]` to use the model three times: as a planner, a coder
-and a reviewer. If your server needs a key, put it in the variable
-`LOCAL_MODEL_KEY` and add its name to `environment`.
+It works with Ollama, llama.cpp, LM Studio, vLLM, Open WebUI and other servers
+with the chat API of OpenAI. The `url` is the part before `/chat/completions`:
+
+| Server | `url` |
+| --- | --- |
+| Ollama | `http://localhost:11434/v1` |
+| llama.cpp | `http://localhost:8080/v1` |
+| Open WebUI | `https://your-server/api` |
+
+| In `arguments` | |
+| --- | --- |
+| `"--options", '{"temperature": 0.7}'` | Goes to the server with every question |
+| `"--team"` | Uses the model as a planner, a coder and a reviewer |
+
+If your server needs a key, put it in the variable `LOCAL_MODEL_KEY` and add its
+name to `environment`.

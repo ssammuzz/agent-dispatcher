@@ -75,6 +75,10 @@ class Workspace:
         names = self._git(copy.folder, "diff", "--name-only", copy.base, "HEAD", "--", *paths)
         return ", ".join(names.splitlines())
 
+    def difference(self, copy: Copy) -> str:
+        """The change of the agent, as Git shows it."""
+        return self._git(copy.folder, "diff", "--no-color", "--no-ext-diff", copy.base, "HEAD")
+
     def merge(
         self,
         copy: Copy,
@@ -116,7 +120,7 @@ class Workspace:
         except GitError:
             # On Windows, a file can still be in use. The next run tries again.
             with suppress(OSError):
-                shutil.rmtree(folder, onexc=_delete_read_only)
+                delete(folder)
             self._git(self.repository, "worktree", "prune")
 
     def _contains(self, folder: Path, old: str, new: str) -> bool:
@@ -149,7 +153,11 @@ def _identity(agent: str) -> tuple[str, ...]:
     )
 
 
-def _delete_read_only(function, path, _error) -> None:
+def delete(folder: Path) -> None:
     """Windows does not delete read-only files, and Git makes some."""
-    os.chmod(path, stat.S_IWRITE)
-    function(path)
+
+    def try_again(function: Callable[[str], None], path: str, _error: Exception) -> None:
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+
+    shutil.rmtree(folder, onexc=try_again)

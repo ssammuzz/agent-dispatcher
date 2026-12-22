@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-dispatcher"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hands the tasks of an Obsidian note to command-line AI agents, and checks their work."
 readme = "README.md"
 license = "MIT"
@@ -21,8 +21,12 @@ agent-dispatcher = "agent_dispatcher.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+agent_dispatcher = ["dashboard.html", "demo/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["bench"]
 
 [tool.ruff]
 line-length = 100

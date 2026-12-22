@@ -1,0 +1,287 @@
+# Each task shows two examples to the agent. The hidden cases decide if it is solved.
+# A case is a pair of Python expressions that must be equal. "ValueError" means that
+# the first one must raise it.
+
+[duration]
+title = "Read durations"
+text = """
+Write duration.py with a function seconds(text) that returns an integer.
+The text has hours, minutes and seconds in that order, such as "1h30m" or "45s". Each part can be
+missing, but not all of them. Minutes and seconds can be more than 59. Spaces between parts are
+allowed. Capital letters are allowed. Anything else raises ValueError.
+"""
+visible = [["seconds('1h30m')", "5400"], ["seconds('45s')", "45"]]
+hidden = [
+    ["seconds('2h')", "7200"],
+    ["seconds('1h 2m 3s')", "3723"],
+    ["seconds('90m')", "5400"],
+    ["seconds('1H5S')", "3605"],
+    ["seconds('0s')", "0"],
+    ["seconds('')", "ValueError"],
+    ["seconds('  ')", "ValueError"],
+    ["seconds('30m1h')", "ValueError"],
+    ["seconds('10')", "ValueError"],
+    ["seconds('-5m')", "ValueError"],
+    ["seconds('1.5h')", "ValueError"],
+]
+
+[pages]
+title = "Join page numbers"
+text = """
+Write pages.py with a function join(text) that returns a text.
+The text has page numbers and ranges separated by commas, such as "5,1-3,4". Spaces are allowed.
+Return them in order, without repeating any, and with the longest possible ranges: "1-5". Two pages
+in a row are also a range: "1-2". A range such as "5-3" raises ValueError. An empty text returns an
+empty text.
+"""
+visible = [["join('5,1-3,4')", "'1-5'"], ["join('1,9')", "'1,9'"]]
+hidden = [
+    ["join('')", "''"],
+    ["join('7')", "'7'"],
+    ["join('2,1')", "'1-2'"],
+    ["join('1-4,2-3')", "'1-4'"],
+    ["join('1-3,3-6,10')", "'1-6,10'"],
+    ["join(' 1 , 3 - 4 ')", "'1,3-4'"],
+    ["join('4,4,4')", "'4'"],
+    ["join('3-3')", "'3'"],
+    ["join('10,9,2')", "'2,9-10'"],
+    ["join('5-3')", "ValueError"],
+]
+
+[split]
+title = "Split a bill"
+text = """
+Write split.py with a function split(cents, weights) that returns a list of integers.
+Divide an amount of cents in proportion to the weights, which are integers. The result always adds
+up to the amount. First give each one its share rounded down. Then give the cents that are left, one
+each, to those who lost the biggest fraction when rounding. On a tie, the first in the list goes
+first. If the weights add up to 0 or there are none, raise ValueError. Do not use floats, because
+the amounts can be very large.
+"""
+visible = [["split(100, [1, 1])", "[50, 50]"], ["split(100, [1, 1, 1])", "[34, 33, 33]"]]
+hidden = [
+    ["split(5, [1, 1, 1])", "[2, 2, 1]"],
+    ["split(10, [1, 2, 3])", "[2, 3, 5]"],
+    ["split(1, [1, 3])", "[0, 1]"],
+    ["split(0, [2, 1])", "[0, 0]"],
+    ["split(7, [0, 1])", "[0, 7]"],
+    ["split(10**18 + 1, [1, 1])", "[5 * 10**17 + 1, 5 * 10**17]"],
+    ["split(10**20, [1, 2])", "[33333333333333333333, 66666666666666666667]"],
+    ["split(100, [])", "ValueError"],
+    ["split(100, [0, 0])", "ValueError"],
+]
+
+[money]
+title = "Read amounts of money"
+text = """
+Write money.py with a function cents(text) that returns an integer.
+Amounts come from different countries: "1.234,50", "1,234.50", "1234.5", "1234". When both symbols
+appear, the last one separates the decimals. When only one symbol appears once, it separates the
+decimals if one or two digits follow it, and the thousands if three digits follow it. When the same
+symbol appears more than once, it separates thousands. Groups of thousands always have three digits,
+and the first group has one to three. There can be spaces and one currency before the number, such
+as "Bs 10" or "$10". Anything else raises ValueError.
+"""
+visible = [["cents('1.234,50')", "123450"], ["cents('$10')", "1000"]]
+hidden = [
+    ["cents('1,234.50')", "123450"],
+    ["cents('1234.5')", "123450"],
+    ["cents('1234')", "123400"],
+    ["cents('1.234')", "123400"],
+    ["cents('1.234.567')", "123456700"],
+    ["cents('Bs 0,05')", "5"],
+    ["cents(' 12,3 ')", "1230"],
+    ["cents('1.234.567,89')", "123456789"],
+    ["cents('12.34.567')", "ValueError"],
+    ["cents('1,2345')", "ValueError"],
+    ["cents('')", "ValueError"],
+    ["cents('Bs')", "ValueError"],
+    ["cents('1.234,5678')", "ValueError"],
+]
+
+[version]
+title = "Next version"
+text = """
+Write version.py with a function bump(version, part) that returns a text.
+A version is "1.4.2" or, before its release, "1.5.0-rc.1". The part is "major", "minor", "patch" or
+"rc". "major", "minor" and "patch" add one to that number and set the ones to its right to 0. If the
+version is an rc of exactly that kind of release, they only remove the rc: "minor" on "1.5.0-rc.2"
+gives "1.5.0", and "major" on it gives "2.0.0". An rc is of kind major if minor and patch are 0, of
+kind minor if only patch is 0, and of kind patch otherwise. A smaller part also only removes the rc:
+"patch" on "1.5.0-rc.2" gives "1.5.0". "rc" adds one to the number of the rc or, if there is none,
+adds one to the patch and starts with "-rc.1". Any other part raises ValueError.
+"""
+visible = [["bump('1.4.2', 'minor')", "'1.5.0'"], ["bump('1.4.2', 'rc')", "'1.4.3-rc.1'"]]
+hidden = [
+    ["bump('1.4.2', 'patch')", "'1.4.3'"],
+    ["bump('1.4.2', 'major')", "'2.0.0'"],
+    ["bump('1.9.9', 'minor')", "'1.10.0'"],
+    ["bump('1.5.0-rc.9', 'rc')", "'1.5.0-rc.10'"],
+    ["bump('1.5.0-rc.2', 'minor')", "'1.5.0'"],
+    ["bump('1.5.0-rc.2', 'patch')", "'1.5.0'"],
+    ["bump('1.5.0-rc.2', 'major')", "'2.0.0'"],
+    ["bump('2.0.0-rc.1', 'major')", "'2.0.0'"],
+    ["bump('2.0.0-rc.1', 'minor')", "'2.0.0'"],
+    ["bump('1.4.3-rc.1', 'patch')", "'1.4.3'"],
+    ["bump('1.4.3-rc.1', 'minor')", "'1.5.0'"],
+    ["bump('1.4.2', 'other')", "ValueError"],
+]
+
+[repeats]
+title = "Shorten a log"
+text = """
+Write repeats.py with a function shorten(lines) that returns a list of texts.
+When the same line appears several times in a row, keep it once and add the number of times, such as
+"error (x3)". Ignore the spaces at the end of the lines when comparing, and do not keep them. Empty
+lines are removed before counting, so two equal lines with an empty one between them are in a row.
+"""
+visible = [["shorten(['a', 'a', 'b'])", "['a (x2)', 'b']"], ["shorten(['a'])", "['a']"]]
+hidden = [
+    ["shorten([])", "[]"],
+    ["shorten(['a', 'b', 'a'])", "['a', 'b', 'a']"],
+    ["shorten(['a ', 'a', 'a  '])", "['a (x3)']"],
+    ["shorten(['a', '', 'a'])", "['a (x2)']"],
+    ["shorten(['', '  ', ''])", "[]"],
+    ["shorten([' a', 'a'])", "[' a', 'a']"],
+    ["shorten(['a (x2)', 'a (x2)'])", "['a (x2) (x2)']"],
+    ["shorten(['b', 'a', 'a'])", "['b', 'a (x2)']"],
+]
+
+[words]
+title = "Most used words"
+text = """
+Write words.py with a function top(text, count) that returns a list of pairs (word, times).
+A word has letters, of any language, and can have apostrophes inside, such as "don't". Capital
+letters do not matter, and the words are returned in lower case. Numbers and underscores are not
+part of a word. The most used words go first and, on a tie, in the order of sorted().
+"""
+visible = [["top('b a B', 1)", "[('b', 2)]"], ["top('b a', 5)", "[('a', 1), ('b', 1)]"]]
+hidden = [
+    ["top('', 3)", "[]"],
+    ["top('a b', 0)", "[]"],
+    ["top(\"Don't don't\", 1)", "[(\"don't\", 2)]"],
+    ["top(\"'hi' hi\", 2)", "[('hi', 2)]"],
+    ["top('Ñandú ñandú', 1)", "[('ñandú', 2)]"],
+    ["top('a1 a_a 22', 3)", "[('a', 3)]"],
+    ["top('one, two; two.', 2)", "[('two', 2), ('one', 1)]"],
+    ["top('c b a c b a', 2)", "[('a', 2), ('b', 2)]"],
+]
+
+[latest]
+title = "Keep the latest orders"
+text = """
+Write latest.py with a function latest(orders) that returns a list of dictionaries.
+Each order is a dictionary with "id" and "at", a date such as "2026-01-31T10:00:00+00:00", and maybe
+other keys. The dates can have different time zones. For each id, keep only the order with the latest
+moment. On a tie, keep the one that is later in the list. Return them in the order in which each id
+appeared for the first time. Do not change the list that you get.
+"""
+visible = [
+    ["latest([{'id': 1, 'at': '2026-01-01T10:00:00+00:00'}, {'id': 1, 'at': '2026-01-02T10:00:00+00:00'}])", "[{'id': 1, 'at': '2026-01-02T10:00:00+00:00'}]"],
+    ["latest([])", "[]"],
+]
+hidden = [
+    ["latest([{'id': 1, 'at': '2026-01-02T10:00:00+00:00'}, {'id': 1, 'at': '2026-01-01T10:00:00+00:00'}])", "[{'id': 1, 'at': '2026-01-02T10:00:00+00:00'}]"],
+    ["latest([{'id': 1, 'at': '2026-01-01T10:00:00-04:00', 'n': 'a'}, {'id': 1, 'at': '2026-01-01T12:00:00+00:00', 'n': 'b'}])[0]['n']", "'a'"],
+    ["latest([{'id': 1, 'at': '2026-01-01T10:00:00+00:00', 'n': 'a'}, {'id': 1, 'at': '2026-01-01T06:00:00-04:00', 'n': 'b'}])[0]['n']", "'b'"],
+    ["[o['id'] for o in latest([{'id': 2, 'at': '2026-01-01T10:00:00+00:00'}, {'id': 1, 'at': '2026-01-01T10:00:00+00:00'}, {'id': 2, 'at': '2026-01-05T10:00:00+00:00'}])]", "[2, 1]"],
+    ["(lambda orders: (latest(orders), len(orders))[1])([{'id': 1, 'at': '2026-01-01T10:00:00+00:00'}, {'id': 1, 'at': '2026-01-02T10:00:00+00:00'}])", "2"],
+]
+
+[order]
+title = "Order of the steps"
+text = """
+Write order.py with a function plan(steps) that returns a list of texts.
+The steps are a dictionary from each name to the list of names that must go before it. Return every
+name once, in an order that respects that. When several steps could go next, choose the first one in
+the order of sorted(). A name that only appears inside the lists is also a step, with nothing before
+it. If there is no possible order, raise ValueError.
+"""
+visible = [["plan({'b': ['a'], 'a': []})", "['a', 'b']"], ["plan({'b': [], 'a': []})", "['a', 'b']"]]
+hidden = [
+    ["plan({})", "[]"],
+    ["plan({'a': ['z']})", "['z', 'a']"],
+    ["plan({'a': ['c'], 'b': [], 'c': []})", "['b', 'c', 'a']"],
+    ["plan({'d': ['b', 'c'], 'b': ['a'], 'c': ['a'], 'a': []})", "['a', 'b', 'c', 'd']"],
+    ["plan({'a': ['c'], 'c': [], 'b': ['a']})", "['c', 'a', 'b']"],
+    ["plan({'a': ['b', 'b'], 'b': []})", "['b', 'a']"],
+    ["plan({'c': [], 'b': [], 'a': ['c']})", "['b', 'c', 'a']"],
+    ["plan({'a': ['b'], 'b': [], 'c': []})", "['b', 'a', 'c']"],
+    ["plan({'a': ['a']})", "ValueError"],
+    ["plan({'a': ['b'], 'b': ['a'], 'c': []})", "ValueError"],
+]
+
+[template]
+title = "Fill a template"
+text = """
+Write template.py with a function fill(text, values) that returns a text.
+"{name}" is replaced with the value of name, turned into text. "{name|friend}" uses "friend" when
+the name is missing in the values or its value is None. The part after the "|" can be empty, and can
+have any character except "}". A missing name without that part raises KeyError. "{{" and "}}" are a
+normal "{" and "}". The values are never read as templates.
+"""
+visible = [
+    ["fill('Hi {name}', {'name': 'Ana'})", "'Hi Ana'"],
+    ["fill('Hi {name|friend}', {})", "'Hi friend'"],
+]
+hidden = [
+    ["fill('{a}{b}', {'a': 1, 'b': 0})", "'10'"],
+    ["fill('{{a}}', {'a': 1})", "'{a}'"],
+    ["fill('{a|x}', {'a': None})", "'x'"],
+    ["fill('{a|x}', {'a': ''})", "''"],
+    ["fill('{a|}', {})", "''"],
+    ["fill('{a|b|c}', {})", "'b|c'"],
+    ["fill('{a}', {'a': '{b}', 'b': 2})", "'{b}'"],
+    ["fill('{{{a}}}', {'a': 1})", "'{1}'"],
+    ["fill('nothing', {})", "'nothing'"],
+    ["fill('{a}', {})", "KeyError"],
+]
+
+[totals]
+title = "Totals of a CSV"
+text = """
+Write totals.py with a function totals(text) that returns a dictionary.
+The text is a CSV file with a first line of names. It always has the columns "city" and "amount", in
+any position. Return the sum of the amounts of each city, as decimal.Decimal, in the order in which
+the cities appear. Values can be quoted, and a quoted value can have commas and line breaks. Remove
+the spaces around the city. Lines with an empty amount are ignored, and also a city that only has
+those. An amount that is not a finite number raises ValueError.
+"""
+visible = [
+    ["totals('city,amount\\nLa Paz,1.10\\nLa Paz,2.20\\n')", "{'La Paz': __import__('decimal').Decimal('3.30')}"],
+    ["totals('city,amount\\n')", "{}"],
+]
+hidden = [
+    ["totals('amount,x,city\\n5,,A\\n')", "{'A': 5}"],
+    ["totals('city,amount\\n\"Santa Cruz, Bolivia\",5\\n')", "{'Santa Cruz, Bolivia': 5}"],
+    ["totals('city,amount\\n A ,1\\nA,1\\n')", "{'A': 2}"],
+    ["totals('city,amount\\nA,\\nB,1\\n')", "{'B': 1}"],
+    ["list(totals('city,amount\\nB,1\\nA,1\\nB,1\\n'))", "['B', 'A']"],
+    ["totals('city,amount\\r\\nA,0.1\\r\\nA,0.2\\r\\n') == {'A': __import__('decimal').Decimal('0.3')}", "True"],
+    ["totals('city,amount\\n\"A\\nB\",1\\n')", "{'A\\nB': 1}"],
+    ["totals('city,amount\\nA,x\\n')", "ValueError"],
+    ["totals('city,amount\\nA,NaN\\n')", "ValueError"],
+]
+
+[limit]
+title = "Limit of requests"
+text = """
+Write limit.py with a function accepted(times, limit, window) that returns a list.
+The times are when some requests arrived, in order, in seconds. A request is accepted if fewer than
+"limit" requests were accepted in the last "window" seconds. A request accepted exactly "window"
+seconds ago no longer counts. The rejected ones never count. Return the accepted times. The list can
+have 200,000 times, and it must take less than two seconds.
+"""
+visible = [
+    ["accepted([0, 1, 2], 2, 10)", "[0, 1]"],
+    ["accepted([0, 10], 1, 10)", "[0, 10]"],
+]
+hidden = [
+    ["accepted([], 1, 1)", "[]"],
+    ["accepted([0, 1], 0, 10)", "[]"],
+    ["accepted([0, 0, 0], 2, 1)", "[0, 0]"],
+    ["accepted([0, 5, 9, 10, 11, 15], 2, 10)", "[0, 5, 10, 15]"],
+    ["accepted([0, 9.99, 10], 1, 10)", "[0, 10]"],
+    ["accepted([0, 6, 11, 12], 1, 10)", "[0, 11]"],
+    ["len(accepted(list(range(200000)), 100000, 1000000))", "100000"],
+]

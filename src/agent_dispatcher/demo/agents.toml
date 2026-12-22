@@ -1,0 +1,17 @@
+# The agents of this demo are a script, not an AI. They need no account and cost nothing.
+max_attempts = 3
+
+[agents.coder]
+command = ["PYTHON", "{folder}/scripted_agent.py"]
+repository = "repository"
+skills = ["python"]
+tokens_per_day = 20_000
+workers = 2
+# The task is done when this program ends well, whatever the agent says.
+check = ["PYTHON", "{folder}/check.py", "{task}"]
+
+[agents.writer]
+command = ["PYTHON", "{folder}/scripted_agent.py"]
+repository = "repository"
+skills = ["writing"]
+tokens_per_day = 10_000

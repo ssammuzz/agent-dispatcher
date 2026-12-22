@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent dispatcher</title>
+<style nonce="NONCE">
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f4f5f7, #14161a);
+  --card: light-dark(#ffffff, #1d2026);
+  --line: light-dark(#dcdfe4, #31353d);
+  --text: light-dark(#1b1f24, #e8eaed);
+  --soft: light-dark(#59616b, #a3abb5);
+  --ready: light-dark(#59616b, #a3abb5);
+  --running: light-dark(#0a5fc2, #6cb0ff);
+  --done: light-dark(#1a7237, #5fcb80);
+  --blocked: light-dark(#b3261e, #ff8a80);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+header, main { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-top: 24px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 32px 0 10px; }
+.soft { color: var(--soft); }
+.notice { border: 1px solid var(--blocked); color: var(--blocked); border-radius: 8px; padding: 10px 14px; margin-top: 16px; }
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.column h2 { margin: 0 0 8px; display: flex; justify-content: space-between; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.card strong { display: block; }
+.ready { color: var(--ready); } .running { color: var(--running); }
+.done { color: var(--done); } .blocked, .failed, .agent-error { color: var(--blocked); }
+.agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.meter { height: 6px; border-radius: 3px; background: var(--line); margin: 8px 0 4px; overflow: hidden; }
+.meter svg { display: block; width: 100%; height: 100%; }
+.meter rect { fill: var(--running); }
+.scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+th { color: var(--soft); font-weight: 600; font-size: 13px; }
+td.number, th.number { text-align: right; }
+td.reason { white-space: normal; min-width: 220px; }
+button { font: inherit; color: var(--running); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+button:focus-visible { outline: 2px solid var(--running); outline-offset: 2px; }
+dialog { width: min(900px, 94vw); max-height: 86vh; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); padding: 18px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+footer { height: 40px; }
+@media (max-width: 760px) { .board { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header><h1>Agent dispatcher</h1><span id="note" class="soft"></span><span id="working" role="status"></span></header>
+<main>
+  <div id="problem" class="notice" role="alert" hidden></div>
+  <div id="board" class="board"></div>
+  <h2>Agents</h2>
+  <div id="agents" class="agents"></div>
+  <h2>Last attempts</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Task</th><th>Agent</th><th>Result</th><th>Reason</th><th class="number">Time</th><th class="number">Tokens</th><th class="number">Cost</th><th>Output</th></tr></thead>
+    <tbody id="attempts"></tbody>
+  </table></div>
+  <footer></footer>
+</main>
+<dialog id="log"><form method="dialog"><button>Close</button></form><pre id="log-text"></pre></dialog>
+<script nonce="NONCE">
+const byId = (id) => document.getElementById(id);
+const number = new Intl.NumberFormat("en");
+const COLUMNS = { ready: "Ready", running: "In progress", done: "Done", blocked: "Blocked" };
+
+/* Every text goes in with textContent, because notes and agents can write anything. */
+function make(tag, className, ...children) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  element.append(...children);
+  return element;
+}
+
+function duration(seconds) {
+  if (seconds === null) return "-";
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
+}
+
+function taskCard(task, state) {
+  const running = state.agents.find((agent) => agent.running.includes(task.id));
+  const pending = task.after.filter((id) => state.tasks.find((other) => other.id === id)?.status !== "done");
+  const card = make("div", "card", make("strong", "", task.title), make("span", "soft", `${task.id} · ${task.skill} · p${task.priority}`));
+  if (running) card.append(make("div", "running", running.name));
+  if (task.status === "ready") {
+    if (pending.length) card.append(make("div", "soft", `Waits for ${pending.join(", ")}`));
+    else if (!state.agents.some((agent) => agent.skills.includes(task.skill))) card.append(make("div", "blocked", `No agent has the skill ${task.skill}`));
+  }
+  return card;
+}
+
+function agentCard(agent) {
+  const share = Math.min(1, agent.spent / agent.budget);
+  const drawing = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  drawing.setAttribute("aria-hidden", "true");
+  bar.setAttribute("width", `${share * 100}%`);
+  bar.setAttribute("height", "6");
+  drawing.append(bar);
+  const report = agent.report;
+  const finished = report && report.attempts;
+  return make("div", "card",
+    make("strong", "", agent.name),
+    make("span", agent.running.length ? "running" : "soft", agent.running.length ? `Working on ${agent.running.join(", ")}` : `Free · ${agent.skills.join(", ")}`),
+    make("div", "meter", drawing),
+    make("div", "soft", `${number.format(agent.spent)} of ${number.format(agent.budget)} tokens in 24 h`),
+    make("div", "", finished ? `${report.done} of ${report.attempts} attempts were right` : "No finished attempts yet"),
+  );
+}
+
+function attemptRow(attempt) {
+  const open = make("button", "", "Open");
+  open.setAttribute("aria-label", `Open the output of attempt ${attempt.id}, ${attempt.task}`);
+  open.addEventListener("click", () => showLog(attempt.id));
+  const tokens = attempt.output === null ? "-" : number.format(attempt.input + attempt.output);
+  return make("tr", "",
+    make("td", "", attempt.task), make("td", "", attempt.agent),
+    make("td", attempt.outcome.replace(" ", "-"), attempt.outcome),
+    make("td", "reason", attempt.problem ?? ""),
+    make("td", "number", duration(attempt.seconds)), make("td", "number", tokens),
+    make("td", "number", attempt.cost === null ? "-" : `$${attempt.cost.toFixed(4)}`),
+    make("td", "", open));
+}
+
+async function showLog(id) {
+  const response = await fetch(`/logs/${id}`);
+  byId("log-text").textContent = await response.text();
+  byId("log").showModal();
+}
+
+function draw(state) {
+  byId("note").textContent = state.note;
+  byId("working").textContent = state.working ? "Working" : "Stopped";
+  byId("working").className = state.working ? "running" : "soft";
+  byId("problem").hidden = !state.problem;
+  byId("problem").textContent = state.problem ? `The note has a mistake. ${state.problem}` : "";
+  byId("board").replaceChildren(...Object.entries(COLUMNS).map(([status, name]) => {
+    const tasks = state.tasks.filter((task) => task.status === status);
+    const title = make("h2", "", make("span", status, name), make("span", "soft", String(tasks.length)));
+    return make("section", "column", title, ...tasks.map((task) => taskCard(task, state)));
+  }));
+  byId("agents").replaceChildren(...state.agents.map(agentCard));
+  byId("attempts").replaceChildren(...state.attempts.map(attemptRow));
+}
+
+let last = "";
+async function refresh() {
+  try {
+    const text = await (await fetch("/state")).text();
+    /* Drawing only what changed keeps the keyboard focus where it was. */
+    if (text !== last) draw(JSON.parse(text));
+    last = text;
+  } catch {
+    byId("working").textContent = "The dashboard was closed";
+    byId("working").className = "blocked";
+    last = "";
+  }
+  setTimeout(refresh, 1000);
+}
+refresh();
+</script>
+</body>
+</html>

@@ -5,9 +5,11 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import BinaryIO
+
+TOO_LONG = "it took too long"
 
 
 class Stopped(Exception):
@@ -21,7 +23,14 @@ class Processes:
         self._stopped = False
 
     def run(
-        self, command: Sequence[str], folder: Path, output: BinaryIO, deadline: float, text: str
+        self,
+        command: Sequence[str],
+        folder: Path,
+        environment: Mapping[str, str],
+        output: BinaryIO,
+        errors: BinaryIO,
+        deadline: float,
+        text: str = "",
     ) -> str | None:
         """Run the program and return what went wrong, or None if it went well."""
         with self._lock:
@@ -30,9 +39,10 @@ class Processes:
             process = subprocess.Popen(
                 command,
                 cwd=folder,
+                env=environment,
                 stdin=subprocess.PIPE,
                 stdout=output,
-                stderr=subprocess.STDOUT,
+                stderr=errors,
                 # Its own group, so that its children can be stopped too.
                 start_new_session=os.name != "nt",
             )
@@ -40,7 +50,7 @@ class Processes:
         try:
             process.communicate(text.encode("utf-8"), max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
-            return "took too long"
+            return TOO_LONG
         finally:
             # Also after a normal end, because an agent can leave servers running.
             _stop(process)

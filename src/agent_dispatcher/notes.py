@@ -109,12 +109,10 @@ def _parse_fields(fields: str, mark: str) -> Task:
 
 
 def _status(mark: str) -> Status:
-    if mark in "xX":
-        return Status.DONE
-    if mark == Status.BLOCKED:
-        return Status.BLOCKED
-    # A task left as running belongs to a run that was interrupted.
-    return Status.READY
+    try:
+        return Status(mark.lower())
+    except ValueError:
+        return Status.READY
 
 
 def _details(following: list[str]) -> str:

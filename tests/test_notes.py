@@ -31,9 +31,11 @@ def test_details_are_the_indented_lines():
     assert spec.details == ""
 
 
-def test_running_task_of_an_interrupted_run_is_ready():
-    [task] = parse_note("- [/] a | A | python | p1 | 10")
-    assert task.status == Status.READY
+def test_reads_a_task_in_progress_and_other_marks():
+    marks = {"/": Status.RUNNING, "X": Status.DONE, "?": Status.READY}
+    for mark, status in marks.items():
+        [task] = parse_note(f"- [{mark}] a | A | python | p1 | 10")
+        assert task.status == status
 
 
 @pytest.mark.parametrize(

@@ -75,6 +75,10 @@ class Workspace:
         names = self._git(copy.folder, "diff", "--name-only", copy.base, "HEAD", "--", *paths)
         return ", ".join(names.splitlines())
 
+    def difference(self, copy: Copy) -> str:
+        """The change of the agent, as Git shows it."""
+        return self._git(copy.folder, "diff", "--no-color", "--no-ext-diff", copy.base, "HEAD")
+
     def merge(
         self,
         copy: Copy,

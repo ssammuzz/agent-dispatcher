@@ -5,8 +5,8 @@ reviews it. It sounds right, but each role uses tokens that one agent could spen
 on trying again. This compares both, with the same model and the same limit of
 tokens for each task.
 
-> **There are no results yet.** The comparison works with fixed answers, which
-> say nothing about AI. It has not been run with a real model.
+> **There are no results yet.** The first ones, with a small model, are being
+> collected.
 
 ## How it works
 
@@ -14,7 +14,7 @@ tokens for each task.
   reading amounts of money from several countries. Each one says exactly what is
   wanted, with special cases that are easy to miss.
 - **Two examples are visible.** The agent sees them, and after a failure it is
-  told which one failed.
+  told which one failed and gets its discarded program back.
 - **The hidden cases decide.** They come from the same text. The agent never sees
   them or their result. [solutions.py](solutions.py) has one right answer for
   each task, so all of them are possible.
@@ -22,23 +22,39 @@ tokens for each task.
   the examples or runs out of tokens. The team does the same, but each attempt has
   a planner, a coder and a reviewer, and the coder can fix what the reviewer finds.
 
+## The programs of the agents run apart
+
+The model only writes text. [judge.py](judge.py) runs the programs with
+[bubblewrap](https://github.com/containers/bubblewrap): no network, no variables,
+no files except Python and the program, 20 seconds and 1 GB of memory. If it is
+not installed, the comparison refuses to start.
+
+It needs Linux. On Windows, use WSL.
+
 ## Run it
 
-With [Ollama](https://ollama.com) or any server with the chat API of OpenAI:
+With [Ollama](https://ollama.com), llama.cpp, vLLM, Open WebUI or any server with
+the chat API of OpenAI:
 
 ```bash
+sudo apt install bubblewrap
 pip install -e .
-python bench/compare.py --url http://localhost:11434/v1 --model qwen3.5:4b
+python bench/compare.py --url http://localhost:11434/v1 --model qwen3.5:4b \
+  --options '{"temperature": 0.7, "max_tokens": 3000}' --server "Ollama, my laptop"
 ```
 
-The server needs a context of 16,000 tokens or more. Ollama uses a shorter one
-unless you change it, and then the model does not see the whole task.
+`--options` goes to the server with every question. Set `max_tokens`: a small model
+sometimes starts an answer that never ends. If the server needs a key, put
+it in the variable `LOCAL_MODEL_KEY`. The server needs a context of 16,000 tokens
+or more. Ollama uses a shorter one unless you change it, and then the model does
+not see the whole task.
 
-It saves each result, so you can stop it and continue later with the same command.
-To try it without a model, use `--simulated`.
+Each result is saved, so you can stop it and continue later with the same command.
+`python bench/report.py` joins the results of several models or computers in one
+table. To try it without a model, use `--simulated`.
 
-The agents write programs, and the comparison runs them on your computer without a
-sandbox.
+[evaluate.yml](../.github/workflows/evaluate.yml) runs it with Qwen3.5-4B on the
+computers of GitHub. In a copy of this repository, start it from the Actions tab.
 
 ## What it cannot say
 
@@ -47,4 +63,5 @@ sandbox.
   better or worse.
 - The roles use the same model. A team that mixes models is another question.
 - The limit is checked between attempts, so the last one can go over it. The
-  table shows the tokens that were really used.
+  tables show the tokens that were really used.
+- Times depend on the computer. Only compare them between runs on the same one.

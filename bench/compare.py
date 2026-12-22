@@ -8,16 +8,21 @@ See README.md in this folder.
 
 import argparse
 import json
+import os
+import platform
 import re
-import statistics
+import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from datetime import date
+from importlib.metadata import version
 from pathlib import Path
 
 from chat_server import ChatServer
+from judge import NoSandbox, judge
+from report import WAYS, Result, print_tables
 from solutions import SOLUTIONS
 
 from agent_dispatcher.config import load_config
@@ -25,37 +30,25 @@ from agent_dispatcher.history import History, Outcome
 from agent_dispatcher.runner import Runner
 
 HERE = Path(__file__).resolve().parent
-CASES = HERE / "cases.py"
-WAYS = {"one agent": [], "team": ["--team"]}
+TASKS = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))
+ARGUMENTS = dict(zip(WAYS, ([], ["--team"]), strict=True))
 # Enough to start another attempt while there are tokens left.
 ESTIMATE = 1000
-
-
-@dataclass(frozen=True, slots=True)
-class Result:
-    way: str
-    repeat: int
-    task: str
-    # Passed the examples that the agent could see.
-    passed: bool
-    # Passed also the hidden cases, which is what counts.
-    solved: bool
-    attempts: int
-    tokens: int
-    seconds: float
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
     url: str
     model: str
+    # Sent to the server with every question.
+    options: dict
     tokens: int
     minutes: int
+    simulated: bool
 
 
 def run_task(folder: Path, settings: Settings, way: str, repeat: int, name: str) -> Result:
     """Give one task to one agent in a new repository, through the dispatcher."""
-    task = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))[name]
     repository = folder / "repository"
     repository.mkdir(parents=True)
     (repository / "README.md").write_text("Write the file that the task asks for.\n", "utf-8")
@@ -64,58 +57,83 @@ def run_task(folder: Path, settings: Settings, way: str, repeat: int, name: str)
     git(repository, "add", "--all")
     git(repository, *identity, "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "Start")
 
-    examples = [f"{call} == {expected}" for call, expected in task["visible"]]
-    details = [*task["text"].strip().splitlines(), "Examples:", *examples]
-    note = folder / "tasks.md"
-    lines = [f"- [ ] {name} | {task['title']} | code | p1 | {ESTIMATE}"]
-    note.write_text("\n".join([*lines, *(f"    {line}" for line in details)]) + "\n", "utf-8")
-    config = folder / "agents.toml"
-    values = {
-        "agent": "local",
-        "url": settings.url,
-        "model": settings.model,
-        "repository": "repository",
-        "skills": ["code"],
-        "tokens_per_day": settings.tokens,
-        "check": [sys.executable, str(CASES), "{task}", "visible"],
-    } | ({"arguments": WAYS[way]} if WAYS[way] else {})
-    # The tokens are the limit, not the attempts.
-    general = f"max_attempts = 100\ntimeout_minutes = {settings.minutes}\n[agents.agent]\n"
-    # These JSON values are also valid in TOML.
-    agent = "".join(f"{key} = {json.dumps(value)}\n" for key, value in values.items())
-    config.write_text(general + agent, "utf-8")
-
+    note, config = folder / "tasks.md", folder / "agents.toml"
+    note.write_text(note_for(name), "utf-8")
+    config.write_text(config_for(settings, way, repeat), "utf-8")
     Runner(note, load_config(config), lambda message: None).run()
 
-    history = History(folder / ".agent-dispatcher" / "history.db")
+    state = folder / ".agent-dispatcher"
+    history = History(state / "history.db")
     attempts = history.query("SELECT * FROM attempts ORDER BY id")
     history.close()
     if attempts[-1]["outcome"] == Outcome.AGENT_ERROR:
-        [*_, logs] = sorted((folder / ".agent-dispatcher" / "logs").iterdir())
+        [*_, logs] = sorted((state / "logs").iterdir())
         raise SystemExit((logs / "agent.errors.log").read_text("utf-8").strip())
     passed = attempts[-1]["outcome"] == Outcome.DONE
+    # The local agent also says how many questions it asked, and how long the model took.
+    used = [last_line(logs / "agent.log") for logs in (state / "logs").iterdir()]
     return Result(
         way=way,
         repeat=repeat,
         task=name,
         passed=passed,
-        solved=passed and is_right(folder / "final", repository, name),
+        solved=passed and is_solved(folder, repository, name, settings.simulated),
         attempts=len(attempts),
-        tokens=sum((row["input"] or 0) + (row["output"] or 0) for row in attempts),
+        unmeasured=sum(row["output"] is None for row in attempts),
+        input=sum(row["input"] or 0 for row in attempts),
+        output=sum(row["output"] or 0 for row in attempts),
+        calls=sum(line.get("calls", 0) for line in used),
+        model_seconds=round(sum(line.get("seconds", 0) for line in used), 1),
         seconds=round(sum(row["seconds"] for row in attempts), 1),
     )
 
 
-def is_right(folder: Path, repository: Path, task: str) -> bool:
+def note_for(name: str) -> str:
+    task = TASKS[name]
+    examples = [f"{call} == {expected}" for call, expected in task["visible"]]
+    details = [*task["text"].strip().splitlines(), "Examples:", *examples]
+    lines = [f"- [ ] {name} | {task['title']} | code | p1 | {ESTIMATE}"]
+    return "\n".join([*lines, *(f"    {line}" for line in details)]) + "\n"
+
+
+def config_for(settings: Settings, way: str, repeat: int) -> str:
+    # The same repeat of both ways starts with the same seed.
+    options = json.dumps(settings.options | {"seed": repeat})
+    trusted = ["trusted"] if settings.simulated else []
+    values = {
+        "agent": "local",
+        "url": settings.url,
+        "model": settings.model,
+        "arguments": ["--options", options, *ARGUMENTS[way]],
+        "repository": "repository",
+        "skills": ["code"],
+        "tokens_per_day": settings.tokens,
+        "check": [sys.executable, str(HERE / "judge.py"), "{task}", "visible", *trusted],
+    }
+    if "LOCAL_MODEL_KEY" in os.environ:
+        values["environment"] = ["LOCAL_MODEL_KEY"]
+    # The tokens are the limit, not the attempts.
+    general = f"max_attempts = 100\ntimeout_minutes = {settings.minutes}\n[agents.agent]\n"
+    # These JSON values are also valid in TOML.
+    return general + "".join(f"{key} = {json.dumps(value)}\n" for key, value in values.items())
+
+
+def is_solved(folder: Path, repository: Path, task: str, trusted: bool) -> bool:
     """Try the hidden cases on the finished work. The agent never sees their result."""
-    folder.mkdir()
-    (folder / f"{task}.py").write_text(git(repository, "show", f"agents:{task}.py"), "utf-8")
-    command = [sys.executable, str(CASES), task, "hidden"]
+    file = folder / f"{task}.py"
+    file.write_text(git(repository, "show", f"agents:{task}.py"), "utf-8")
+    right, text = judge(file, "hidden", trusted)
+    (folder / "hidden.log").write_text(text, "utf-8")
+    return right
+
+
+def last_line(file: Path) -> dict:
+    lines = file.read_text("utf-8", "replace").splitlines() if file.is_file() else []
     try:
-        with (folder / "hidden.log").open("wb") as output:
-            return not subprocess.run(command, cwd=folder, stdout=output, timeout=30).returncode
-    except subprocess.TimeoutExpired:
-        return False
+        line = json.loads(lines[-1])
+    except (IndexError, ValueError):
+        return {}
+    return line if isinstance(line, dict) else {}
 
 
 def git(folder: Path, *arguments: str) -> str:
@@ -125,39 +143,15 @@ def git(folder: Path, *arguments: str) -> str:
     ).stdout
 
 
-def table(results: Iterable[Result]) -> str:
-    results = list(results)
-    lines = [
-        "| | Solved | Only the examples | Tokens for each solved task | Median time |",
-        "| --- | --- | --- | --- | --- |",
-    ]
-    for way in WAYS:
-        mine = [result for result in results if result.way == way]
-        if not mine:
-            continue
-        solved = sum(result.solved for result in mine)
-        partly = sum(result.passed and not result.solved for result in mine)
-        tokens = sum(result.tokens for result in mine)
-        price = f"{tokens / solved:,.0f}" if solved else "-"
-        seconds = statistics.median(result.seconds for result in mine)
-        share = f"{solved} of {len(mine)} ({solved / len(mine):.0%})"
-        lines.append(f"| {way} | {share} | {partly} | {price} | {seconds:.0f} s |")
-
-    lines += ["", f"| Task | {' | '.join(WAYS)} |", "| --- | --- | --- |"]
-    better = dict.fromkeys(WAYS, 0)
-    for task in dict.fromkeys(result.task for result in results):
-        scores = {}
-        for way in WAYS:
-            mine = [result.solved for result in results if (result.way, result.task) == (way, task)]
-            scores[way] = (sum(mine), len(mine))
-        lines.append(f"| {task} | " + " | ".join(f"{a} of {b}" for a, b in scores.values()) + " |")
-        one, team = (solved / max(total, 1) for solved, total in scores.values())
-        if one != team:
-            better["one agent" if one > team else "team"] += 1
-    lines.append(
-        f"\nOne agent was better in {better['one agent']} tasks and the team in {better['team']}."
+def computer() -> str:
+    """Where the comparison runs. The model can be somewhere else."""
+    name = platform.processor() or platform.machine()
+    if (file := Path("/proc/cpuinfo")).is_file():
+        names = re.findall(r"model name\s*: (.+)", file.read_text())
+        name = names[0] if names else name
+    return (
+        f"{name}, {os.cpu_count()} cores, {platform.system()}, Python {platform.python_version()}"
     )
-    return "\n".join(lines)
 
 
 def fixed_answer(role: str, message: str) -> str:
@@ -174,41 +168,58 @@ def fixed_answer(role: str, message: str) -> str:
 
 
 def main() -> None:
-    names = list(tomllib.loads((HERE / "tasks.toml").read_text("utf-8")))
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", help="a server with the chat API of OpenAI")
     parser.add_argument("--model")
+    parser.add_argument("--options", type=json.loads, default={}, metavar="JSON")
+    parser.add_argument("--server", default="", help="its hardware and versions, for the report")
     parser.add_argument("--simulated", action="store_true", help="fixed answers, without a model")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--tokens", type=int, default=40_000, help="limit for each task")
-    parser.add_argument("--minutes", type=int, default=15, help="limit for each attempt")
-    parser.add_argument("--tasks", nargs="+", choices=names, default=names, metavar="task")
+    parser.add_argument("--minutes", type=int, default=30, help="limit for each attempt")
+    parser.add_argument("--tasks", nargs="+", choices=TASKS, default=list(TASKS), metavar="task")
     parser.add_argument("--folder", type=Path, default=Path("bench-results"))
     options = parser.parse_args()
     if options.simulated == bool(options.url and options.model):
         parser.error("use --url and --model, or --simulated")
+
+    def settings(url: str, model: str) -> Settings:
+        limits = (options.tokens, options.minutes, options.simulated)
+        return Settings(url, model, options.options, *limits)
+
     if options.simulated:
         with ChatServer(fixed_answer) as server:
-            compare(options, Settings(server.url, "none", options.tokens, options.minutes))
+            compare(options, settings(server.url, "none"))
     else:
-        compare(options, Settings(options.url, options.model, options.tokens, options.minutes))
+        compare(options, settings(options.url, options.model))
 
 
 def compare(options: argparse.Namespace, settings: Settings) -> None:
     """Run what is missing. Each result is saved, so it can be stopped and continued."""
     options.folder.mkdir(parents=True, exist_ok=True)
-    kind = "simulated" if options.simulated else "real"
-    about = {"model": settings.model, "tokens": settings.tokens, "answers": kind}
+    if not settings.simulated:
+        test_sandbox(options.folder)
+    # The address of the server is not saved, because the results are shared.
+    about = {
+        "model": settings.model,
+        "answers": "simulated" if settings.simulated else "real",
+        "server": options.server,
+        "options": settings.options,
+        "tokens": settings.tokens,
+        "minutes": settings.minutes,
+        "version": version("agent-dispatcher"),
+        "computer": computer(),
+    }
     file = options.folder / "results.jsonl"
     results = {}
     if file.exists():
         first, *lines = file.read_text("utf-8").splitlines()
-        if json.loads(first) != about:
+        if json.loads(first) | {"date": None} != about | {"date": None}:
             raise SystemExit(f"{file} has results with other settings: use another --folder")
         for result in (Result(**json.loads(line)) for line in lines):
             results[result.way, result.repeat, result.task] = result
     else:
-        file.write_text(json.dumps(about) + "\n", "utf-8")
+        file.write_text(json.dumps(about | {"date": str(date.today())}) + "\n", "utf-8")
 
     for repeat in range(1, options.repeats + 1):
         for task in options.tasks:
@@ -216,18 +227,29 @@ def compare(options: argparse.Namespace, settings: Settings) -> None:
                 if (way, repeat, task) in results:
                     continue
                 folder = options.folder.resolve() / f"{repeat}-{task}-{way.replace(' ', '-')}"
-                if folder.exists():
-                    raise SystemExit(f"{folder} was left halfway: delete it to continue")
+                if folder.exists():  # It was left halfway.
+                    shutil.rmtree(folder)
                 result = run_task(folder, settings, way, repeat, task)
                 results[way, repeat, task] = result
                 with file.open("a", encoding="utf-8") as output:
                     output.write(json.dumps(asdict(result)) + "\n")
                 state = "solved" if result.solved else "not solved"
-                print(f"{repeat} {task}, {way}: {state}, {result.tokens} tokens", flush=True)
+                used = f"{result.tokens} tokens, {result.seconds:.0f} s"
+                print(f"{repeat} {task}, {way}: {state}, {result.attempts} attempts, {used}")
+                sys.stdout.flush()
+    print_tables([file])
 
-    if options.simulated:
-        print("\nSIMULATED: there is no model, so these numbers say nothing about AI.")
-    print(f"\n{table(results.values())}")
+
+def test_sandbox(folder: Path) -> None:
+    """Try it with a right answer, so a broken sandbox does not look like a bad model."""
+    file = folder / "split.py"
+    file.write_text(SOLUTIONS["split"], "utf-8")
+    try:
+        right, text = judge(file, "hidden")
+    except NoSandbox as error:
+        raise SystemExit(str(error)) from None
+    if not right:
+        raise SystemExit(f"the sandbox does not work here: {text}")
 
 
 if __name__ == "__main__":

@@ -1,15 +1,18 @@
 """The tasks are possible, their hidden cases find mistakes, and the comparison works."""
 
 import json
+import shutil
 import subprocess
 import sys
-import tomllib
 
 import pytest
-from cases import HERE, failures
+from cases import failures
+from compare import TASKS
+from judge import HERE, cases, judge
+from report import Result, difference, load, summary
 from solutions import SOLUTIONS
 
-TASKS = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))
+needs_sandbox = pytest.mark.skipif(not shutil.which("bwrap"), reason="needs bubblewrap")
 
 
 def names_of(code):
@@ -21,8 +24,8 @@ def names_of(code):
 @pytest.mark.parametrize("task", TASKS)
 def test_there_is_a_right_answer(task):
     names = names_of(SOLUTIONS[task])
-    assert failures(task, "visible", names) == []
-    assert failures(task, "hidden", names) == []
+    assert failures(cases(task, "visible"), names) == []
+    assert failures(cases(task, "hidden"), names) == []
     assert f"Write {task}.py" in TASKS[task]["text"]
 
 
@@ -36,10 +39,14 @@ MISTAKES = {
     "repeats": ("line.rstrip() for line in lines if line.strip()", "line for line in lines"),
     "words": (r"[^\W\d_]", r"[a-z]"),
     "latest": (">= best", "> best"),
-    "order": ("min(free)", "free[0]"),
+    "order": ("waiting.setdefault(name, set())", "pass"),
     "template": ("has_default and value is None", "has_default and name not in values"),
     "totals": ("if not number.is_finite():", "if False:"),
-    "limit": (">= window", "> window"),
+    # The rejected requests would count too.
+    "limit": (
+        "if len(recent) < limit:\n            recent.append(time)",
+        "recent.append(time)\n        if len(recent) <= limit:",
+    ),
 }
 
 
@@ -48,45 +55,154 @@ def test_hidden_cases_find_a_common_mistake(task):
     right, wrong = MISTAKES[task]
     assert right in SOLUTIONS[task]
     names = names_of(SOLUTIONS[task].replace(right, wrong))
-    assert failures(task, "hidden", names)
+    assert failures(cases(task, "visible"), names) == []
+    assert failures(cases(task, "hidden"), names)
+
+
+class TestJudge:
+    @pytest.fixture
+    def run(self, tmp_path):
+        """Judge a program that also does something else when it starts."""
+
+        def run(extra="", trusted=False):
+            file = tmp_path / "split.py"
+            file.write_text(f"{extra}\n{SOLUTIONS['split']}", "utf-8")
+            return judge(file, "hidden", trusted)
+
+        return run
+
+    @pytest.mark.parametrize("trusted", [True, pytest.param(False, marks=needs_sandbox)])
+    def test_right_and_wrong_programs(self, run, trusted):
+        assert run(trusted=trusted) == (True, "")
+        right, text = run("raise ValueError('bad')", trusted)
+        assert not right
+        assert text.endswith("ValueError: bad")
+
+    def test_a_program_that_stops_by_itself_is_not_right(self, run):
+        assert run("raise SystemExit(0)", trusted=True) == (False, "split.py ended the program")
+
+    def test_a_missing_file_is_explained(self, tmp_path):
+        assert judge(tmp_path / "split.py", "visible") == (False, "split.py does not exist")
+
+    @needs_sandbox
+    def test_the_program_cannot_see_files_or_variables(self, run, tmp_path, monkeypatch):
+        secret = tmp_path / "secret.txt"
+        secret.write_text("hello")
+        monkeypatch.setenv("SECRET", "hello")
+        text = run(
+            f"import os; from pathlib import Path\n"
+            f"print(Path({str(secret)!r}).exists(), 'SECRET' in os.environ)\n"
+            f"print(sorted(os.listdir('.')))\n"
+            f"print(Path({str(HERE)!r}).exists())"
+        )[1]
+        assert text.splitlines() == ["False False", "['cases.py', 'split.py']", "False"]
+
+    @needs_sandbox
+    def test_the_program_cannot_change_its_folder(self, run):
+        assert "Read-only file system" in run("open('new.txt', 'w')")[1]
+
+    @needs_sandbox
+    def test_the_program_has_no_network(self, run):
+        with subprocess.Popen(
+            [sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PYTHONUNBUFFERED": "1"},
+            text=True,
+        ) as server:
+            port = server.stdout.readline().split("port ")[1].split()[0]
+            code = f"import socket; socket.create_connection(('127.0.0.1', {port}), 3)"
+            subprocess.run([sys.executable, "-c", code], check=True)
+            assert "Connection refused" in run(code)[1]
+            server.terminate()
+
+    @needs_sandbox
+    def test_the_program_has_limits(self, run, monkeypatch):
+        assert "MemoryError" in run("bytearray(2_000_000_000)")[1]
+        right, text = run("print('x' * 5_000_000)")
+        assert not right
+        assert len(text) <= 1_000_000
+        monkeypatch.setattr("judge.SECONDS", 1)
+        assert run("while True: pass") == (False, "it took too long")
 
 
 def compare(folder, *arguments):
-    command = [sys.executable, str(HERE / "compare.py"), "--simulated", *arguments]
+    command = [sys.executable, str(HERE / "compare.py"), *arguments]
     return subprocess.run(command, cwd=folder, capture_output=True, text=True)
 
 
 def test_comparison_without_a_model(tmp_path):
-    arguments = ("--repeats", "1", "--tasks", "split", "order")
+    arguments = ("--simulated", "--repeats", "1", "--tasks", "split", "order")
     result = compare(tmp_path, *arguments)
     assert result.returncode == 0, result.stderr
     assert "SIMULATED" in result.stdout
-    assert "| one agent | 2 of 2 (100%) | 0 |" in result.stdout
-    assert "| team | 2 of 2 (100%) | 0 |" in result.stdout
+    assert "| none | one agent | 2 of 2 (100%) | 0 | 0 | 4 |" in result.stdout
+    assert "| none | team | 2 of 2 (100%) | 2 | 0 | 2 |" in result.stdout
 
-    first, *lines = (tmp_path / "bench-results/results.jsonl").read_text().splitlines()
-    assert json.loads(first)["answers"] == "simulated"
-    results = [json.loads(line) for line in lines]
+    file = tmp_path / "bench-results/results.jsonl"
+    [settings], runs = load([file])
+    assert settings["answers"] == "simulated"
     # The first answer is always wrong. One agent needs another attempt, and the team a review.
-    assert [(result["way"], result["attempts"]) for result in results] == [
-        ("one agent", 2),
-        ("team", 1),
-    ] * 2
+    for way, attempts, calls in (("one agent", 2, 2), ("team", 1, 4)):
+        assert [(run.attempts, run.calls) for run in runs["none", way]] == [(attempts, calls)] * 2
 
+    # A run that was left halfway is done again, and nothing else.
+    lines = file.read_text("utf-8").splitlines(keepends=True)
+    file.write_text("".join(lines[:-1]), "utf-8")
     again = compare(tmp_path, *arguments)
-    assert again.stdout.splitlines()[0] == ""  # Nothing is repeated.
+    assert again.stdout.startswith("1 order, team: solved")
     assert "other settings" in compare(tmp_path, *arguments, "--tokens", "5").stderr
 
 
 def test_tokens_are_the_limit(tmp_path):
-    result = compare(tmp_path, "--repeats", "1", "--tasks", "split", "--tokens", "1000")
-    assert "| one agent | 0 of 1 (0%) | 0 | - |" in result.stdout
+    result = compare(
+        tmp_path, "--simulated", "--repeats", "1", "--tasks", "split", "--tokens", "1000"
+    )
+    assert "| none | one agent | 0 of 1 (0%) | 0 | 0 | 1 |" in result.stdout
 
 
+@needs_sandbox
 def test_a_server_that_does_not_answer_is_not_a_bad_result(tmp_path):
-    command = [sys.executable, str(HERE / "compare.py"), "--url", "http://127.0.0.1:9/v1"]
-    command += ["--model", "none", "--tasks", "split"]
-    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    arguments = ("--url", "http://127.0.0.1:9/v1", "--model", "none", "--tasks", "split")
+    result = compare(tmp_path, *arguments)
     assert result.returncode == 1
     assert "refused" in result.stderr
     assert len((tmp_path / "bench-results/results.jsonl").read_text().splitlines()) == 1
+
+
+def test_without_a_sandbox_nothing_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    result = compare(tmp_path, "--url", "http://127.0.0.1:9/v1", "--model", "none")
+    assert result.returncode == 1
+    assert "is not installed" in result.stderr
+
+
+def result_of(task, solved, way="team", **values):
+    zeros = dict.fromkeys(("unmeasured", "input", "output", "calls"), 0)
+    values = zeros | {"attempts": 1, "model_seconds": 1.0, "seconds": 1.0} | values
+    return Result(way=way, repeat=1, task=task, passed=True, solved=solved, **values)
+
+
+def test_difference_counts_tasks_and_not_repeats():
+    """Ten repeats of one task are one piece of evidence, not ten."""
+    first = [result_of("a", False)] * 10 + [result_of("b", True)]
+    second = [result_of("a", True)] * 10 + [result_of("b", True)]
+    change, low, high = difference(first, second)
+    assert (change, low, high) == (0.5, 0.0, 1.0)
+
+
+def test_summary_divides_all_the_tokens_between_the_solved_tasks():
+    results = [
+        result_of("a", True, input=100, output=20),
+        result_of("b", False, input=300, output=80, attempts=3),
+    ]
+    row = summary({("m", "team"): results}).splitlines()[-1]
+    assert row == "| m | team | 1 of 2 (50%) | 1 | 1 | 4 | 400 / 100 | 500 | 1 s |"
+
+
+def test_results_are_json(tmp_path):
+    compare(tmp_path, "--simulated", "--repeats", "1", "--tasks", "split")
+    lines = (tmp_path / "bench-results/results.jsonl").read_text("utf-8").splitlines()
+    assert {"model", "options", "tokens", "computer", "version", "date"} <= json.loads(
+        lines[0]
+    ).keys()

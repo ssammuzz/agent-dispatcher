@@ -1,24 +1,21 @@
-"""Runs the cases of one task on the files of the current folder.
-
-python cases.py duration visible
+"""Runs a program with some cases. The program was written by an agent, so judge.py calls
+this inside a sandbox, with the cases as JSON in the input.
 """
 
+import json
 import sys
-import tomllib
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
 ERRORS = {"ValueError": ValueError, "KeyError": KeyError}
 
 
-def failures(task: str, kind: str, names: dict) -> list[str]:
+def failures(cases: list[list[str]], names: dict) -> list[str]:
     """What went wrong, one line for each case."""
-    cases = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))[task][kind]
     found = []
     for call, expected in cases:
         try:
             result = eval(call, names)
-        except Exception as error:
+        except (Exception, SystemExit) as error:
             if expected in ERRORS and isinstance(error, ERRORS[expected]):
                 continue
             found.append(f"{call} raised {type(error).__name__}: {error}")
@@ -31,12 +28,15 @@ def failures(task: str, kind: str, names: dict) -> list[str]:
 
 
 def main() -> int:
-    task, kind = sys.argv[1:]
-    sys.dont_write_bytecode = True
+    file = Path(sys.argv[1])
     names: dict = {}
-    file = Path(f"{task}.py")
-    exec(compile(file.read_text("utf-8"), file, "exec"), names)
-    found = failures(task, kind, names)
+    try:
+        exec(compile(file.read_text("utf-8"), file.name, "exec"), names)
+    except SystemExit:
+        # Without this, a program that stops by itself would look right.
+        print(f"{file.name} ended the program")
+        return 1
+    found = failures(json.load(sys.stdin), names)
     print("\n".join(found))
     return 1 if found else 0
 

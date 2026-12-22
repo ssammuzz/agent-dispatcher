@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -35,35 +36,44 @@ REVIEWER = """\
 You review a change against the task. Look for wrong results and missing cases. If it is right,
 answer only APPROVED. If it is not, list the problems. Do not write code."""
 
+# Some servers reject the default name of Python.
+USER_AGENT = "agent-dispatcher (+https://github.com/ssammuzz/agent-dispatcher)"
+
 ANSWER = re.compile(r"^FILE: *(?P<path>\S.*?) *\n+```[^\n]*\n(?P<content>.*?)^```", re.M | re.S)
 
 
 @dataclass(slots=True)
 class Model:
-    """A chat server with the API of OpenAI, and the tokens used so far."""
+    """A chat server with the API of OpenAI, and what was used so far."""
 
     url: str
     name: str
-    temperature: float
+    # Anything else that the server accepts, such as the temperature.
+    options: dict
     usage: dict[str, int] = field(default_factory=lambda: {"input": 0, "output": 0})
+    calls: int = 0
+    seconds: float = 0.0
 
     def ask(self, role: str, message: str) -> str:
         body = {
             "model": self.name,
-            "temperature": self.temperature,
+            **self.options,
             "messages": [
                 {"role": "system", "content": role},
                 {"role": "user", "content": message},
             ],
         }
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
         if key := os.environ.get("LOCAL_MODEL_KEY"):
             headers["Authorization"] = f"Bearer {key}"
         request = urllib.request.Request(
             f"{self.url.rstrip('/')}/chat/completions", json.dumps(body).encode(), headers
         )
+        start = time.monotonic()
         with urllib.request.urlopen(request) as response:
             answer = json.load(response)
+        self.calls += 1
+        self.seconds += time.monotonic() - start
         self.usage["input"] += answer["usage"]["prompt_tokens"]
         self.usage["output"] += answer["usage"]["completion_tokens"]
         return answer["choices"][0]["message"]["content"] or ""
@@ -124,12 +134,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="agent_dispatcher.local", description=__doc__)
     parser.add_argument("--url", required=True)
     parser.add_argument("--model", required=True)
-    parser.add_argument("--temperature", type=float, default=0.2)
+    parser.add_argument("--options", type=json.loads, default={"temperature": 0.2}, metavar="JSON")
     parser.add_argument("--team", action="store_true", help="planner, coder and reviewer")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     task = sys.stdin.buffer.read().decode("utf-8")
-    model = Model(options.url, options.model, options.temperature)
+    model = Model(options.url, options.model, options.options)
     try:
         (work_as_team if options.team else work_alone)(model, task)
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as error:
@@ -137,7 +147,9 @@ def main() -> int:
         # A model that answers badly failed the task. A server that does not answer did not try.
         return 0 if model.usage["output"] else 1
     finally:
-        print(json.dumps({"usage": model.usage}), flush=True)
+        seconds = round(model.seconds, 2)
+        used = {"usage": model.usage, "calls": model.calls, "seconds": seconds}
+        print(json.dumps(used), flush=True)
     return 0
 
 

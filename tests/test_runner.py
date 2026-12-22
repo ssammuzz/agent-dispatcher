@@ -101,7 +101,9 @@ def test_prompt_can_be_an_argument(setup, repository):
 def test_a_failed_check_is_explained_to_the_next_attempt(setup, repository):
     """The agent always says that it finished, and only does it right when it is told."""
     script = (
-        "import sys; told = 'Use a capital letter' in sys.stdin.read()\n"
+        "import sys, os, pathlib; prompt = sys.stdin.read()\n"
+        "pathlib.Path('{shared}', os.path.basename(os.getcwd())).write_text(prompt)\n"
+        "told = 'Use a capital letter' in prompt\n"
         "open('a.txt', 'w').write('Hello' if told else 'hello')"
     )
     check = (
@@ -117,8 +119,25 @@ def test_a_failed_check_is_explained_to_the_next_attempt(setup, repository):
         "a: done",
     ]
     assert result(repository, "a.txt") == "Hello"
+    first, second = (path.read_text() for path in sorted(setup.shared.iterdir()))
+    assert "discarded" not in first
+    assert "the check failed (exit code 1)" in second
+    assert "+hello" in second
     # Nothing of the failed attempt reached the branch.
     assert git(repository, "rev-list", "--count", "agents") == "2"
+
+
+def test_a_long_change_is_not_repeated_to_the_next_attempt(setup):
+    script = (
+        "import sys, os, pathlib\n"
+        "pathlib.Path('{shared}', os.path.basename(os.getcwd())).write_text(sys.stdin.read())\n"
+        "open('a.txt', 'w').write('hello\\n' * 2000)"
+    )
+    runner, *_ = setup(TASK_A, script, check="raise SystemExit('Too long')", max_attempts=2)
+    runner.run()
+    _, second = (path.read_text() for path in sorted(setup.shared.iterdir()))
+    assert "Too long" in second
+    assert "hello" not in second
 
 
 def test_task_is_blocked_and_the_next_one_waits(setup, tmp_path):

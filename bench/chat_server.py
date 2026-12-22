@@ -34,7 +34,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.requests.append(request | {"key": self.headers.get("Authorization")})
+        names = {"key": "Authorization", "program": "User-Agent"}
+        headers = {key: self.headers.get(name) for key, name in names.items()}
+        self.server.requests.append(request | headers)
         role, message = (part["content"] for part in request["messages"])
         text = self.server.answer(role, message)
         # Four characters for each token is a common approximation.

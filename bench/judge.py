@@ -66,7 +66,10 @@ def judge(file: Path, kind: str, trusted: bool = False) -> tuple[bool, str]:
         except subprocess.TimeoutExpired:
             return False, "it took too long"
         output.seek(0)
-        return result.returncode == 0, output.read().decode("utf-8", "replace").strip()
+        text = output.read().decode("utf-8", "replace").strip()
+        if result.returncode and not text:
+            text = "it went over a limit of time or memory"
+        return result.returncode == 0, text
 
 
 def main() -> int:

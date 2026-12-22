@@ -18,9 +18,18 @@ tokens for each task.
 - **The hidden cases decide.** They come from the same text. The agent never sees
   them or their result. [solutions.py](solutions.py) has one right answer for
   each task, so all of them are possible.
-- **Both ways go through the dispatcher.** One agent tries again until it passes
-  the examples or runs out of tokens. The team does the same, but each attempt has
-  a planner, a coder and a reviewer, and the coder can fix what the reviewer finds.
+- **Every way of working goes through the dispatcher.** An attempt that fails the
+  examples is discarded, and there is another one until the tokens end.
+
+| Way | What happens in each attempt |
+| --- | --- |
+| `one agent` | It writes the program |
+| `self-review` | It writes the program, and reads it again against the task, twice at most |
+| `plan first` | A planner says what to do, and a coder writes the program |
+| `team` | The same, and then a reviewer looks for mistakes and the coder can fix them |
+
+The two in the middle say which part of a team helps. `self-review` was added after
+seeing the first results of the other two, and `plan first` after that.
 
 ## The programs of the agents run apart
 
@@ -51,14 +60,15 @@ not see the whole task.
 
 Each result is saved, so you can stop it and continue later with the same command.
 `python bench/report.py` joins the results of several models or computers in one
-table. To try it without a model, use `--simulated`.
+table, `chart.py` draws them, and `reviews.py` says if the reviews helped. To try it without a model, use `--simulated`.
 
 [evaluate.yml](../.github/workflows/evaluate.yml) runs it with Qwen3.5-4B on the
 computers of GitHub. In a copy of this repository, start it from the Actions tab.
 
 ## What it cannot say
 
-- With 12 tasks and 3 repeats, only a big difference means something.
+- With 12 tasks, only a big difference means something. Three repeats were not
+  enough: two ways that start in the same way got 4 and 9 right programs of 33.
 - The tasks are one short Python file each. In a big project, a team could do
   better or worse.
 - The roles use the same model. A team that mixes models is another question.

@@ -82,6 +82,38 @@ def test_team_stops_when_the_review_is_good(repository):
     assert len(chat.requests) == 3
 
 
+def test_a_planner_can_work_without_a_reviewer(repository):
+    def answer(role, message):
+        return "1. Write a.py" if role.startswith("You plan") else FILE.format("a.py", "x = 1\n")
+
+    with ChatServer(answer) as chat:
+        run(repository, chat.url, "--plan")
+    assert len(chat.requests) == 2
+    assert "PLAN:\n1. Write a.py" in chat.requests[1]["messages"][1]["content"]
+
+
+def test_an_agent_can_review_its_own_work(repository):
+    """It keeps the same role, and stops when it finds nothing else."""
+
+    def answer(role, message):
+        if "x = 2" in message:
+            return "APPROVED"
+        number = 2 if "sentence by sentence" in message else 1
+        return FILE.format("a.py", f"x = {number}\n")
+
+    with ChatServer(answer) as chat:
+        run(repository, chat.url, "--self-review")
+    assert (repository / "a.py").read_text() == "x = 2\n"
+    assert len(chat.requests) == 3
+    assert len({request["messages"][0]["content"] for request in chat.requests}) == 1
+
+
+def test_an_agent_that_always_finds_something_stops(repository):
+    with ChatServer(lambda role, message: FILE.format("a.py", "x = 1\n")) as chat:
+        run(repository, chat.url, "--self-review")
+    assert len(chat.requests) == 3
+
+
 def test_answer_without_files_is_a_failed_task_and_not_a_broken_agent(repository):
     with ChatServer(lambda role, message: "I cannot do that") as chat:
         result = run(repository, chat.url)

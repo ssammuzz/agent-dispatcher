@@ -17,13 +17,16 @@ text { font: 13px system-ui, sans-serif; fill: var(--text); }
 .surface { fill: var(--surface); }
 .grid { stroke: var(--grid); }
 .median { stroke: var(--text); stroke-width: 2; }
-.way-0 { --mark: var(--first); } .way-1 { --mark: var(--second); }
+.way-0 { --mark: var(--first); } .way-1 { --mark: var(--third); }
+.way-2 { --mark: var(--fourth); } .way-3 { --mark: var(--second); }
 .mark { stroke: var(--mark); stroke-width: 2; fill: var(--surface); }
 .solved { fill: var(--mark); }
 svg { --surface: #ffffff; --text: #191919; --soft: #666666; --grid: #e4e4e4;
-  --first: #257de0; --second: #f47230; }
+  --first: #257de0; --second: #f47230; --third: #00b894;
+  --fourth: #f2a600; }
 @media (prefers-color-scheme: dark) { svg { --surface: #191919; --text: #efefef;
-  --soft: #9c9c9c; --grid: #333333; --first: #338ced; --second: #e76624; } }
+  --soft: #9c9c9c; --grid: #333333; --first: #338ced; --second: #e76624;
+  --third: #00a888; --fourth: #d28e05; } }
 """
 
 

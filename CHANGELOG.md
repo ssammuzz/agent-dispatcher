@@ -1,5 +1,12 @@
 # Changes
 
+## 0.4.0
+
+- The local agent can review its own work with `--self-review`, or have only a
+  planner with `--plan`.
+- `bench/` compares those too, to know which part of a team helps.
+- `bench/reviews.py` finds out if the reviews helped.
+
 ## 0.3.0
 
 - The next attempt gets the discarded change, if it is short, together with the

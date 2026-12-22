@@ -11,7 +11,6 @@ import json
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -28,6 +27,7 @@ from solutions import SOLUTIONS
 from agent_dispatcher.config import load_config
 from agent_dispatcher.history import History, Outcome
 from agent_dispatcher.runner import Runner
+from agent_dispatcher.workspace import delete
 
 HERE = Path(__file__).resolve().parent
 TASKS = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))
@@ -228,7 +228,7 @@ def compare(options: argparse.Namespace, settings: Settings) -> None:
                     continue
                 folder = options.folder.resolve() / f"{repeat}-{task}-{way.replace(' ', '-')}"
                 if folder.exists():  # It was left halfway.
-                    shutil.rmtree(folder)
+                    delete(folder)
                 result = run_task(folder, settings, way, repeat, task)
                 results[way, repeat, task] = result
                 with file.open("a", encoding="utf-8") as output:

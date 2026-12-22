@@ -12,7 +12,7 @@ from chart import tasks_chart, tokens_chart
 from chat_server import ChatServer
 from compare import TASKS, Settings, fixed_answer, run_task
 from judge import HERE, cases, judge
-from report import Result, difference, load, summary
+from report import WAYS, Result, difference, differences, load, summary
 from solutions import SOLUTIONS
 
 needs_sandbox = pytest.mark.skipif(not shutil.which("bwrap"), reason="needs bubblewrap")
@@ -140,13 +140,14 @@ def test_comparison_without_a_model(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "SIMULATED" in result.stdout
     assert "| none | one agent | 2 of 2 (100%) | 0 | 0 | 4 |" in result.stdout
+    assert "| none | self-review | 2 of 2 (100%) | 2 | 0 | 2 |" in result.stdout
     assert "| none | team | 2 of 2 (100%) | 2 | 0 | 2 |" in result.stdout
 
     file = tmp_path / "bench-results/results.jsonl"
     [settings], runs = load([file])
     assert settings["answers"] == "simulated"
-    # The first answer is always wrong. One agent needs another attempt, and the team a review.
-    for way, attempts, calls in (("one agent", 2, 2), ("team", 1, 4)):
+    # The first answer is always wrong. One agent needs another attempt, and the others a review.
+    for way, attempts, calls in (("one agent", 2, 2), ("self-review", 1, 3), ("team", 1, 4)):
         assert [(run.attempts, run.calls) for run in runs["none", way]] == [(attempts, calls)] * 2
 
     # A run that was left halfway is done again, and nothing else.
@@ -203,6 +204,15 @@ def test_difference_counts_tasks_and_not_repeats():
     second = [result_of("a", True)] * 10 + [result_of("b", True)]
     change, low, high = difference(first, second)
     assert (change, low, high) == (0.5, 0.0, 1.0)
+
+
+def test_every_pair_of_ways_is_compared():
+    runs = {("m", way): [result_of("a", way == "team", way)] for way in WAYS}
+    assert [line.split(":")[0] for line in differences(runs).splitlines()] == [
+        "- m, self-review against one agent",
+        "- m, team against one agent",
+        "- m, team against self-review",
+    ]
 
 
 def test_summary_divides_all_the_tokens_between_the_solved_tasks():

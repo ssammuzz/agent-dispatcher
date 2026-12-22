@@ -10,9 +10,10 @@ import sys
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 
-WAYS = ("one agent", "team")
+WAYS = ("one agent", "self-review", "team")
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +52,10 @@ def load(files: Iterable[Path]) -> tuple[list[dict], Runs]:
         for line in lines:
             result = Result(**json.loads(line))
             runs[settings[-1]["model"], result.way].append(result)
-    return settings, dict(runs)
+    # The models in the order of the files, and the ways always in the same order.
+    models = list(dict.fromkeys(setting["model"] for setting in settings))
+    order = sorted(runs, key=lambda key: (models.index(key[0]), WAYS.index(key[1])))
+    return settings, {key: runs[key] for key in order}
 
 
 def summary(runs: Runs) -> str:
@@ -119,14 +123,15 @@ def difference(
 
 
 def differences(runs: Runs) -> str:
-    """The team against one agent, for each model."""
+    """Every pair of ways of working, for each model."""
     lines = []
     for model in dict.fromkeys(model for model, _ in runs):
-        if all((model, way) in runs for way in WAYS):
-            change, low, high = difference(*(runs[model, way] for way in WAYS))
+        ways = [way for way in WAYS if (model, way) in runs]
+        for first, second in combinations(ways, 2):
+            change, low, high = difference(runs[model, first], runs[model, second])
             lines.append(
-                f"{model}: the team solved {change:+.0%} of the tasks compared with one agent"
-                f" (95 % interval: {low:+.0%} to {high:+.0%})."
+                f"- {model}, {second} against {first}: {change:+.0%} of the tasks solved"
+                f" (95 % interval: {low:+.0%} to {high:+.0%})"
             )
     return "\n".join(lines)
 

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.4.0
+
+- The local agent can review its own work, with `--self-review`.
+- `bench/` compares that too. Without it, a team could win only because it looks at
+  the program twice, and not because of its roles.
+
 ## 0.3.0
 
 - The next attempt gets the discarded change, if it is short, together with the

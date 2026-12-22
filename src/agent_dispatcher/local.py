@@ -39,6 +39,10 @@ answer only APPROVED. If it is not, list the problems. Do not write code."""
 # Some servers reject the default name of Python.
 USER_AGENT = "agent-dispatcher (+https://github.com/ssammuzz/agent-dispatcher)"
 
+SELF_REVIEW = """\
+The files already have your program. Read the task again, sentence by sentence, and look for
+mistakes in it. Answer with the whole corrected file or, if it is right, only with APPROVED."""
+
 ANSWER = re.compile(r"^FILE: *(?P<path>\S.*?) *\n+```[^\n]*\n(?P<content>.*?)^```", re.M | re.S)
 
 
@@ -119,6 +123,16 @@ def work_alone(model: Model, task: str) -> None:
         raise ValueError("the model did not answer with any file")
 
 
+def work_and_review(model: Model, task: str) -> None:
+    """The same agent reads its own work again, twice at most. Nobody has another role."""
+    work_alone(model, task)
+    for _ in range(2):
+        answer = model.ask(CODER, f"{read_files()}\n\nTASK:\n{task}\n\n{SELF_REVIEW}")
+        print(f"\nREVIEW\n{answer}")
+        if not write_files(answer):
+            break
+
+
 def work_as_team(model: Model, task: str) -> None:
     """A planner, a coder and a reviewer. The coder gets one chance to fix the review."""
     plan = model.ask(PLANNER, f"{read_files()}\n\nTASK:\n{task}")
@@ -135,13 +149,16 @@ def main() -> int:
     parser.add_argument("--url", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--options", type=json.loads, default={"temperature": 0.2}, metavar="JSON")
-    parser.add_argument("--team", action="store_true", help="planner, coder and reviewer")
+    ways = parser.add_mutually_exclusive_group()
+    ways.add_argument("--self-review", action="store_true", help="the agent checks its own work")
+    ways.add_argument("--team", action="store_true", help="planner, coder and reviewer")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     task = sys.stdin.buffer.read().decode("utf-8")
     model = Model(options.url, options.model, options.options)
+    work = work_and_review if options.self_review else work_as_team if options.team else work_alone
     try:
-        (work_as_team if options.team else work_alone)(model, task)
+        work(model, task)
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as error:
         print(f"Error: {error}", file=sys.stderr)
         # A model that answers badly failed the task. A server that does not answer did not try.

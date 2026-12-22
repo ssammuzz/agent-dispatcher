@@ -1,4 +1,6 @@
-"""Compares one agent with a team of three, with the same model and the same tokens.
+"""Compares one agent, one that checks its own work, and a team of three.
+
+All of them use the same model and have the same limit of tokens.
 
     python bench/compare.py --url http://localhost:11434/v1 --model qwen3.5:4b
     python bench/compare.py --simulated
@@ -31,7 +33,7 @@ from agent_dispatcher.workspace import delete
 
 HERE = Path(__file__).resolve().parent
 TASKS = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))
-ARGUMENTS = dict(zip(WAYS, ([], ["--team"]), strict=True))
+ARGUMENTS = dict(zip(WAYS, ([], ["--self-review"], ["--team"]), strict=True))
 # Enough to start another attempt while there are tokens left.
 ESTIMATE = 1000
 
@@ -162,9 +164,16 @@ def fixed_answer(role: str, message: str) -> str:
     [name] = re.findall(r"Write (\w+)\.py", task)[:1]
     if role.startswith("You plan"):
         return f"1. Write {name}.py"
+    is_right = SOLUTIONS[name] in message
     if role.startswith("You review"):
-        return "APPROVED" if SOLUTIONS[name] in message else "The examples fail."
-    again = "A previous attempt was discarded" in task or "A reviewer found" in task
+        return "APPROVED" if is_right else "The examples fail."
+    if is_right and "Read the task again" in task:
+        return "APPROVED"
+    again = (
+        "Read the task again" in task
+        or "A previous attempt was discarded" in task
+        or "A reviewer found" in task
+    )
     code = SOLUTIONS[name] if again else "# Not ready\n"
     return f"FILE: {name}.py\n```python\n{code}```"
 
@@ -180,6 +189,7 @@ def main() -> None:
     parser.add_argument("--tokens", type=int, default=20_000, help="limit for each task")
     parser.add_argument("--minutes", type=int, default=30, help="limit for each attempt")
     parser.add_argument("--tasks", nargs="+", choices=TASKS, default=list(TASKS), metavar="task")
+    parser.add_argument("--ways", nargs="+", choices=WAYS, default=list(WAYS), metavar="way")
     parser.add_argument("--folder", type=Path, default=Path("bench-results"))
     options = parser.parse_args()
     if options.simulated == bool(options.url and options.model):
@@ -225,7 +235,7 @@ def compare(options: argparse.Namespace, settings: Settings) -> None:
 
     for repeat in range(1, options.repeats + 1):
         for task in options.tasks:
-            for way in WAYS:
+            for way in options.ways:
                 if (way, repeat, task) in results:
                     continue
                 folder = options.folder.resolve() / f"{repeat}-{task}-{way.replace(' ', '-')}"

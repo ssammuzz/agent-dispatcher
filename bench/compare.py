@@ -97,8 +97,10 @@ def note_for(name: str) -> str:
 
 
 def config_for(settings: Settings, way: str, repeat: int) -> str:
-    # The same repeat of both ways starts with the same seed.
-    options = json.dumps(settings.options | {"seed": repeat})
+    # Fixed seeds make a run repeatable. Each attempt needs its own, because with the same one a
+    # model repeats the same mistake until the tokens end.
+    options = json.dumps(settings.options | {"seed": "SEED"})
+    options = options.replace('"SEED"', f"{repeat}0{{attempt}}")
     trusted = ["trusted"] if settings.simulated else []
     values = {
         "agent": "local",
@@ -175,7 +177,7 @@ def main() -> None:
     parser.add_argument("--server", default="", help="its hardware and versions, for the report")
     parser.add_argument("--simulated", action="store_true", help="fixed answers, without a model")
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--tokens", type=int, default=40_000, help="limit for each task")
+    parser.add_argument("--tokens", type=int, default=20_000, help="limit for each task")
     parser.add_argument("--minutes", type=int, default=30, help="limit for each attempt")
     parser.add_argument("--tasks", nargs="+", choices=TASKS, default=list(TASKS), metavar="task")
     parser.add_argument("--folder", type=Path, default=Path("bench-results"))

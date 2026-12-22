@@ -12,7 +12,7 @@ from pathlib import Path
 
 from agent_dispatcher.adapters import Usage, read_usage
 from agent_dispatcher.board import Agent, Board
-from agent_dispatcher.config import PROMPT, TASK, AgentConfig, Config
+from agent_dispatcher.config import ATTEMPT, PROMPT, TASK, AgentConfig, Config
 from agent_dispatcher.history import History, Lock, Outcome
 from agent_dispatcher.notes import NoteError, Status, Task, parse_note, write_status
 from agent_dispatcher.processes import TOO_LONG, Processes
@@ -26,6 +26,8 @@ CHANGE_CHARACTERS = 6000
 @dataclass(frozen=True, slots=True)
 class Attempt:
     id: int
+    # 1 for the first one of the task.
+    number: int
     agent: AgentConfig
     task: Task
     prompt: str
@@ -136,7 +138,7 @@ class Runner:
                 id = self._history.start(task.id, agent.name, task.tokens)
                 logs = self.config.state / "logs" / f"{id:05}-{task.id}"
                 logs.mkdir()
-                attempt = Attempt(id, agent, task, self._prompt(task), logs)
+                attempt = Attempt(id, number, agent, task, self._prompt(task), logs)
                 self._unsaved[task.id] = task.status
                 self.say(f"{task.id}: {agent.name} started attempt {number}")
                 working[pool.submit(self._work, attempt)] = attempt
@@ -195,7 +197,11 @@ class Runner:
             return Result(Outcome.AGENT_ERROR, f"the setup failed ({problem})")
 
         in_arguments = any(PROMPT in word for word in agent.command)
-        command = tuple(word.replace(PROMPT, attempt.prompt) for word in agent.command)
+        # The prompt goes last, because a task could contain the other words.
+        command = tuple(
+            word.replace(ATTEMPT, str(attempt.number)).replace(PROMPT, attempt.prompt)
+            for word in agent.command
+        )
         problem = run(command, "agent", "" if in_arguments else attempt.prompt)
         usage = read_usage(agent.adapter, (logs / "agent.log").read_text("utf-8", "replace"))
         if problem:

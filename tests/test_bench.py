@@ -9,7 +9,8 @@ from xml.etree import ElementTree
 import pytest
 from cases import failures
 from chart import tasks_chart, tokens_chart
-from compare import TASKS
+from chat_server import ChatServer
+from compare import TASKS, Settings, fixed_answer, run_task
 from judge import HERE, cases, judge
 from report import Result, difference, load, summary
 from solutions import SOLUTIONS
@@ -154,6 +155,17 @@ def test_comparison_without_a_model(tmp_path):
     again = compare(tmp_path, *arguments)
     assert again.stdout.startswith("1 order, team: solved")
     assert "other settings" in compare(tmp_path, *arguments, "--tokens", "5").stderr
+
+
+def test_each_attempt_has_its_own_seed(tmp_path):
+    """With the same seed, a model repeats the same mistake until the tokens end."""
+
+    with ChatServer(fixed_answer) as server:
+        settings = Settings(server.url, "none", {"top_k": 20}, 40_000, 1, simulated=True)
+        for repeat in (1, 2):
+            run_task(tmp_path / str(repeat), settings, "one agent", repeat, "split")
+        seeds = [(request["seed"], request["top_k"]) for request in server.requests]
+    assert seeds == [(101, 20), (102, 20), (201, 20), (202, 20)]
 
 
 def test_tokens_are_the_limit(tmp_path):

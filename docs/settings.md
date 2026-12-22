@@ -31,8 +31,9 @@ The name in `[agents.name]` signs its commits.
 | `protected` | optional | Files and folders that it cannot change |
 | `environment` | optional | Extra variables that it needs, such as a key |
 
-In the commands, `{task}` in `check` is the id of the task, and `{folder}` is the
-folder of `agents.toml`. A check that lives there is out of the reach of an agent
+In `check`, `{task}` is the id of the task. In the command of the agent, `{attempt}`
+is 1 for the first attempt, 2 for the next one and so on. In all of them, `{folder}`
+is the folder of `agents.toml`. A check that lives there is out of the reach of an agent
 that only changes its copy.
 
 Agents do not get all the variables of your computer. They get the usual ones,

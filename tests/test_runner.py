@@ -98,6 +98,15 @@ def test_prompt_can_be_an_argument(setup, repository):
     assert result(repository, "prompt.txt") == 'Say "hi" & $HOME'
 
 
+def test_agent_can_know_the_number_of_the_attempt(setup, repository):
+    script = "import sys; open('a.txt', 'w').write(' '.join(sys.argv[1:]))"
+    note = "- [ ] a | About {attempt} | python | p1 | 10"
+    check = "assert open('a.txt').read().startswith('seed=2')"
+    runner, *_ = setup(note, script, check=check, arguments=["seed={attempt}", "{prompt}"])
+    runner.run()
+    assert result(repository, "a.txt").startswith("seed=2 About {attempt}")
+
+
 def test_a_failed_check_is_explained_to_the_next_attempt(setup, repository):
     """The agent always says that it finished, and only does it right when it is told."""
     script = (

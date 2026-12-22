@@ -43,8 +43,8 @@ def reviews(attempts: Iterable[dict], trusted: bool = False) -> dict[str, Counte
         last = is_right(attempt["task"], programs[-1], trusted)
         count = counts.setdefault(attempt["way"], Counter())
         count[OUTCOMES[first, last]] += 1
-        # The first program was approved if the review did not lead to another one.
-        if len(programs) == 1:
+        verdict = attempt["output"].split("\nREVIEW\n", 1)[1].partition("FILE:")[0]
+        if "APPROVED" in verdict:
             count["Approved, and right" if first else "Approved, but wrong"] += 1
     return counts
 

@@ -186,6 +186,7 @@ def main() -> None:
     parser.add_argument("--server", default="", help="its hardware and versions, for the report")
     parser.add_argument("--simulated", action="store_true", help="fixed answers, without a model")
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--first", type=int, default=1, help="repeat to start with")
     parser.add_argument("--tokens", type=int, default=20_000, help="limit for each task")
     parser.add_argument("--minutes", type=int, default=30, help="limit for each attempt")
     parser.add_argument("--tasks", nargs="+", choices=TASKS, default=list(TASKS), metavar="task")
@@ -233,7 +234,7 @@ def compare(options: argparse.Namespace, settings: Settings) -> None:
     else:
         file.write_text(json.dumps(about | {"date": str(date.today())}) + "\n", "utf-8")
 
-    for repeat in range(1, options.repeats + 1):
+    for repeat in range(options.first, options.repeats + 1):
         for task in options.tasks:
             for way in options.ways:
                 if (way, repeat, task) in results:

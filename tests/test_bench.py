@@ -175,6 +175,12 @@ def test_each_attempt_has_its_own_seed(tmp_path):
     assert seeds == [(101, 20), (102, 20), (201, 20), (202, 20)]
 
 
+def test_repeats_can_be_divided_between_computers(tmp_path):
+    arguments = ("--tasks", "split", "--ways", "team", "--first", "2", "--repeats", "3")
+    result = compare(tmp_path, "--simulated", *arguments)
+    assert [line[:7] for line in result.stdout.splitlines()[:2]] == ["2 split", "3 split"]
+
+
 def test_tokens_are_the_limit(tmp_path):
     result = compare(
         tmp_path, "--simulated", "--repeats", "1", "--tasks", "split", "--tokens", "1000"

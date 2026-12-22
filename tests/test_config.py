@@ -96,7 +96,8 @@ def test_agents_only_get_the_variables_they_need(load, monkeypatch):
     monkeypatch.setenv("SECRET_OF_THE_BANK", "1")
     monkeypatch.setenv("KEY_OF_THE_AGENT", "2")
     [agent] = load(AGENT + "environment = ['KEY_OF_THE_AGENT']").agents
-    assert agent.environment["KEY_OF_THE_AGENT"] == "2"
+    assert agent.secrets == {"KEY_OF_THE_AGENT": "2"}
+    assert "KEY_OF_THE_AGENT" not in agent.environment
     assert agent.environment["PATH"] == os.environ["PATH"]
     assert "SECRET_OF_THE_BANK" not in agent.environment
 

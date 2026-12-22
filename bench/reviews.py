@@ -2,8 +2,8 @@
 
     python bench/reviews.py bench/results/qwen3.5-4b/attempts.jsonl
 
-Each line of the file is one attempt. This runs the first program of each attempt and the last
-one with all the cases, in the sandbox, and compares that with what the review said.
+Each line of the file is one attempt. This runs the program from before the review and the one
+from after it with all the cases, in the sandbox, and compares that with what the review said.
 """
 
 import json
@@ -32,19 +32,25 @@ def is_right(task: str, program: str, trusted: bool) -> bool:
         return all(judge(file, kind, trusted)[0] for kind in ("visible", "hidden"))
 
 
+def programs(task: str, text: str) -> list[str]:
+    """The versions of the program in a text. The last one is the one that stays."""
+    found = ANSWER.finditer(text)
+    return [match["content"] for match in found if match["path"].strip("`*") == f"{task}.py"]
+
+
 def reviews(attempts: Iterable[dict], trusted: bool = False) -> dict[str, Counter]:
     """What happened to each reviewed program, for each way of working."""
     counts: dict[str, Counter] = {}
     for attempt in attempts:
-        programs = [match["content"] for match in ANSWER.finditer(attempt["output"])]
-        if not programs or "\nREVIEW\n" not in attempt["output"]:
+        task = attempt["task"]
+        before, reviewed, review = attempt["output"].partition("\nREVIEW\n")
+        if not reviewed or not (versions := programs(task, before)):
             continue
-        first = is_right(attempt["task"], programs[0], trusted)
-        last = is_right(attempt["task"], programs[-1], trusted)
+        first = is_right(task, versions[-1], trusted)
+        last = is_right(task, [*versions, *programs(task, review)][-1], trusted)
         count = counts.setdefault(attempt["way"], Counter())
         count[OUTCOMES[first, last]] += 1
-        verdict = attempt["output"].split("\nREVIEW\n", 1)[1].partition("FILE:")[0]
-        if "APPROVED" in verdict:
+        if "APPROVED" in review.partition("FILE:")[0]:
             count["Approved, and right" if first else "Approved, but wrong"] += 1
     return counts
 
@@ -52,7 +58,7 @@ def reviews(attempts: Iterable[dict], trusted: bool = False) -> dict[str, Counte
 def main() -> None:
     lines = Path(sys.argv[1]).read_text("utf-8").splitlines()
     counts = reviews(map(json.loads, lines))
-    print(f"| The first program of each attempt | {' | '.join(counts)} |")
+    print(f"| The program of each attempt | {' | '.join(counts)} |")
     print(f"| --- |{' --- |' * len(counts)}")
     for name in [*OUTCOMES.values(), "Approved, and right", "Approved, but wrong"]:
         print(f"| {name} | {' | '.join(str(count[name]) for count in counts.values())} |")

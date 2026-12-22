@@ -3,6 +3,8 @@
 import json
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from chat_server import ChatServer
@@ -50,6 +52,35 @@ def test_options_and_key_go_to_the_server(repository, monkeypatch):
     [request] = chat.requests
     assert request.items() >= (options | {"model": "fixed", "key": "Bearer abc"}).items()
     assert request["program"].startswith("agent-dispatcher")
+
+
+def test_the_key_does_not_go_to_another_address(repository, monkeypatch):
+    monkeypatch.setenv("LOCAL_MODEL_KEY", "abc")
+    received = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{other.server_port}/")
+            self.end_headers()
+
+        def do_GET(self):
+            received.append(self.headers.get("Authorization"))
+            self.send_error(404)
+
+        def log_message(self, *_arguments):
+            pass
+
+    with (
+        HTTPServer(("127.0.0.1", 0), Handler) as first,
+        HTTPServer(("127.0.0.1", 0), Handler) as other,
+    ):
+        for server in (first, other):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        run(repository, f"http://127.0.0.1:{first.server_port}/v1")
+        first.shutdown()
+        other.shutdown()
+    assert received == [None]
 
 
 def test_team_plans_writes_and_reviews(repository):

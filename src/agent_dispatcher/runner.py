@@ -178,12 +178,15 @@ class Runner:
         deadline = time.monotonic() + self.config.timeout
 
         def run(command: tuple[str, ...], name: str, text: str = "") -> str | None:
+            environment = dict(agent.environment)
+            if name == "agent":
+                environment |= agent.secrets
             with (logs / f"{name}.log").open("wb") as output:
                 errors_path = logs / f"{name}.errors.log" if name == "agent" else None
                 errors = errors_path.open("wb") if errors_path else output
                 try:
                     return self._processes.run(
-                        command, copy.folder, agent.environment, output, errors, deadline, text
+                        command, copy.folder, environment, output, errors, deadline, text
                     )
                 finally:
                     errors.close()

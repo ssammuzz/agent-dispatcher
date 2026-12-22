@@ -68,11 +68,12 @@ class Model:
             ],
         }
         headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
-        if key := os.environ.get("LOCAL_MODEL_KEY"):
-            headers["Authorization"] = f"Bearer {key}"
         request = urllib.request.Request(
             f"{self.url.rstrip('/')}/chat/completions", json.dumps(body).encode(), headers
         )
+        if key := os.environ.get("LOCAL_MODEL_KEY"):
+            # If the server sends the question to another address, the key does not go there.
+            request.add_unredirected_header("Authorization", f"Bearer {key}")
         start = time.monotonic()
         with urllib.request.urlopen(request) as response:
             answer = json.load(response)

@@ -1,0 +1,1 @@
+{"type": "error", "timestamp": 1797897054326, "sessionID": "ses_d64fc1c1fffeRgbDQZPwEHrxDN", "error": {"name": "APIError", "data": {"message": "bad key", "statusCode": 401, "isRetryable": false}}}

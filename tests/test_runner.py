@@ -1,54 +1,75 @@
-"""Runs real programs. The agents are short scripts, not AI models."""
+"""Runs real programs on a real repository. The agents are short scripts, not AI models."""
 
+import json
 import os
-import re
-import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
+from conftest import git
 
+from agent_dispatcher.adapters import CUSTOM
+from agent_dispatcher.board import ERRORS_TO_PAUSE
 from agent_dispatcher.config import AgentConfig, Config
+from agent_dispatcher.history import AlreadyRunning, History, Outcome
 from agent_dispatcher.notes import write_status
 from agent_dispatcher.runner import Runner
+from agent_dispatcher.workspace import Workspace
+
+TASK_A = "- [ ] a | A | python | p1 | 10\n"
+TASK_B = "- [ ] b | B | python | p1 | 10\n"
 
 SAVE_PROMPT = "import sys; open('prompt.txt', 'wb').write(sys.stdin.buffer.read())"
-COUNT = "open('runs.txt', 'a').write('x')"
-WAIT_FOR_GO = "import pathlib, time\nwhile not pathlib.Path('go.txt').exists(): time.sleep(0.02)"
-SLEEP = "import time; open('started.txt', 'w').close(); time.sleep(60)"
+# Each run writes a file with another name, so that two of them never conflict.
+WRITE = "import os; open(os.path.basename(os.getcwd()) + '.txt', 'w').write('done')"
 
 
 @pytest.fixture
-def setup(tmp_path):
-    """Build a runner with one folder per agent. ``said`` collects its messages."""
+def setup(repository, tmp_path):
+    """Build a runner. ``said`` collects its messages. {shared} is a folder for the scripts."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
 
-    def setup(note, *scripts, check="", cleanup="", timeout=30.0, max_attempts=3, arguments=()):
+    def python(script):
+        return (sys.executable, "-c", script.replace("{shared}", shared.as_posix()))
+
+    def setup(note, *scripts, check="", timeout=30.0, max_attempts=3, arguments=(), **settings):
         path = tmp_path / "tasks.md"
         path.write_text(note, "utf-8")
-        agents = []
-        for number, script in enumerate(scripts):
-            folder = tmp_path / f"folder-{number}"
-            folder.mkdir()
-            agents.append(
-                AgentConfig(
-                    name=f"agent-{number}",
-                    command=(sys.executable, "-c", script, *arguments),
-                    folder=folder,
-                    skills=frozenset({"python"}),
-                    budget=1_000_000,
-                    check=(sys.executable, "-c", check) if check else (),
-                    cleanup=(sys.executable, "-c", cleanup) if cleanup else (),
-                )
+        settings = {"budget": 1_000_000, "budget_usd": None, "workers": 1} | settings
+        agents = tuple(
+            AgentConfig(
+                name=f"agent-{number}",
+                adapter=CUSTOM,
+                command=(*python(script), *arguments),
+                repository=repository,
+                skills=frozenset({"python"}),
+                environment=dict(os.environ),
+                check=(*python(check), "{task}") if check else (),
+                **settings,
             )
-        config = Config(tuple(agents), timeout, max_attempts, tmp_path / "logs")
+            for number, script in enumerate(scripts)
+        )
+        config = Config(agents, timeout, max_attempts, "agents", tmp_path / "state")
         said = []
         return Runner(path, config, said.append), path, said
 
+    setup.shared = shared
     return setup
+
+
+def result(repository, name):
+    return git(repository, "show", f"agents:{name}")
+
+
+def rows(tmp_path, columns="task, outcome"):
+    history = History(tmp_path / "state" / "history.db")
+    found = [tuple(row) for row in history.query(f"SELECT {columns} FROM attempts ORDER BY id")]
+    history.close()
+    return found
 
 
 def wait_for(condition):
@@ -58,139 +79,175 @@ def wait_for(condition):
         time.sleep(0.02)
 
 
-def test_agent_reads_the_task_and_the_note_is_ticked(setup, tmp_path):
+def test_agent_reads_the_task_and_the_note_is_ticked(setup, repository):
     note = "- [ ] a | Añadir ñandú | python | p1 | 10\n    Two\n    lines.\n"
-    runner, path, _ = setup(note, SAVE_PROMPT)
+    runner, path, said = setup(note, SAVE_PROMPT)
     runner.run()
-    prompt = (tmp_path / "folder-0/prompt.txt").read_bytes().decode()
-    assert prompt == "Añadir ñandú\n\nTwo\nlines.\n"
+    assert result(repository, "prompt.txt") == "Añadir ñandú\n\nTwo\nlines."
     assert path.read_text("utf-8") == note.replace("[ ]", "[x]")
+    assert said == ["a: agent-0 started attempt 1", "a: done"]
+    assert git(repository, "log", "-1", "--format=%s|%b", "agents") == "Añadir ñandú|Task: a"
+    assert not (repository / "prompt.txt").exists()
 
 
-def test_prompt_can_be_an_argument(setup, tmp_path):
+def test_prompt_can_be_an_argument(setup, repository):
     script = "import sys; open('prompt.txt', 'w').write(sys.argv[1])"
-    runner, *_ = setup(
-        '- [ ] a | Say "hi" & $HOME | python | p1 | 10', script, arguments=["{prompt}"]
-    )
+    note = '- [ ] a | Say "hi" & $HOME | python | p1 | 10'
+    runner, *_ = setup(note, script, arguments=["{prompt}"])
     runner.run()
-    assert (tmp_path / "folder-0/prompt.txt").read_text() == 'Say "hi" & $HOME\n'
+    assert result(repository, "prompt.txt") == 'Say "hi" & $HOME'
 
 
-def test_check_decides_if_the_task_is_done(setup, tmp_path):
-    """The agent always says that it finished, but the check needs two runs."""
-    check = "import sys; sys.exit(len(open('runs.txt').read()) < 2)"
-    runner, path, said = setup("- [ ] a | A | python | p1 | 10", COUNT, check=check)
+def test_a_failed_check_is_explained_to_the_next_attempt(setup, repository):
+    """The agent always says that it finished, and only does it right when it is told."""
+    script = (
+        "import sys; told = 'Use a capital letter' in sys.stdin.read()\n"
+        "open('a.txt', 'w').write('Hello' if told else 'hello')"
+    )
+    check = (
+        "import sys; assert sys.argv[1] == 'a'\n"
+        "sys.exit(0 if open('a.txt').read() == 'Hello' else 'Use a capital letter')"
+    )
+    runner, path, said = setup(TASK_A, script, check=check)
     runner.run()
     assert said == [
         "a: agent-0 started attempt 1",
-        "a: the check failed: exit code 1. It will be tried again",
+        "a: the check failed (exit code 1). It will be tried again",
         "a: agent-0 started attempt 2",
         "a: done",
     ]
-    assert "[x]" in path.read_text("utf-8")
+    assert result(repository, "a.txt") == "Hello"
+    # Nothing of the failed attempt reached the branch.
+    assert git(repository, "rev-list", "--count", "agents") == "2"
 
 
-def test_task_is_blocked_and_the_next_one_waits(setup):
-    note = "- [ ] a | A | python | p1 | 10\n- [ ] b | B | python | p1 | 10 | after: a\n"
-    runner, path, said = setup(note, "raise SystemExit(3)", max_attempts=2)
+def test_task_is_blocked_and_the_next_one_waits(setup, tmp_path):
+    note = TASK_A + "- [ ] b | B | python | p1 | 10 | after: a\n"
+    runner, path, said = setup(note, "print('I changed nothing')", max_attempts=2)
     runner.run()
-    assert said[-1] == "a: exit code 3. Blocked after 2 attempts"
+    assert said[-1] == "a: the agent changed nothing. Blocked after 2 tries"
     assert path.read_text("utf-8") == note.replace("[ ] a", "[!] a")
+    assert rows(tmp_path) == [("a", "failed"), ("a", "blocked")]
 
 
-def test_cleanup_runs_only_after_a_failure(setup, tmp_path):
-    note = "- [ ] a | A | python | p1 | 10"
-    runner, *_ = setup(
-        note,
-        COUNT,
-        check="import sys; sys.exit(len(open('runs.txt').read()) < 2)",
-        cleanup="open('cleaned.txt', 'a').write('x')",
-    )
+def test_agent_that_does_not_work_is_paused_and_the_task_stays_ready(setup, tmp_path):
+    runner, path, said = setup(TASK_A, "raise SystemExit('log in first')", max_attempts=1)
     runner.run()
-    assert (tmp_path / "folder-0/cleaned.txt").read_text() == "x"
+    assert len(said) == ERRORS_TO_PAUSE * 2
+    assert said[-1] == "a: the agent did not finish (exit code 1). It will be tried again"
+    assert path.read_text("utf-8") == TASK_A
+    assert rows(tmp_path) == [("a", "agent error")] * ERRORS_TO_PAUSE
+    [log] = (tmp_path / "state/logs").glob("*1-a/agent.errors.log")
+    assert log.read_text().strip() == "log in first"
 
 
-def test_output_is_saved_for_each_attempt(setup, tmp_path):
-    script = "import sys; print('to stdout', flush=True); sys.exit('to stderr')"
-    runner, *_ = setup("- [ ] a | A | python | p1 | 10", script, max_attempts=2)
+def test_protected_files_cannot_change(setup, repository):
+    script = "open('README.md', 'w').write('The tests pass!')"
+    runner, _, said = setup(TASK_A, script, max_attempts=1, protected=("README.md",))
     runner.run()
-    logs = sorted((tmp_path / "logs").iterdir())
-    assert [log.name for log in logs] == ["a.1.log", "a.2.log"]
-    assert logs[0].read_text().split("\n")[:2] == ["to stdout", "to stderr"]
+    assert "protected files: README.md" in said[-1]
+    assert result(repository, "README.md") == "Start"
 
 
-def test_agents_work_at_the_same_time(setup):
-    """Each agent waits for the other one, so in turns they would never finish."""
+def test_setup_runs_before_the_agent(setup, repository):
+    runner, *_ = setup(TASK_A, "open('b.txt', 'w').write(open('a.txt').read())")
+    prepare = (sys.executable, "-c", "open('a.txt', 'w').write('ready')")
+    agent = runner.config.agents[0]
+    object.__setattr__(agent, "setup", prepare)
+    runner.run()
+    assert result(repository, "b.txt") == "ready"
+
+
+def test_tokens_that_the_agent_reports_are_saved(setup, tmp_path):
+    usage = json.dumps({"usage": {"input": 7, "output": 3, "cost": 0.5}})
+    runner, *_ = setup(TASK_A, f"{WRITE}; print({usage!r})")
+    runner.run()
+    assert rows(tmp_path, "input, cached, output, cost, estimate") == [(7, 0, 3, 0.5, 10)]
+
+
+def test_budget_of_the_day_is_remembered_by_the_next_run(setup, tmp_path):
+    usage = json.dumps({"usage": {"input": 95, "output": 0}})
+    script = f"{WRITE}; print({usage!r})"
+    runner, *_ = setup(TASK_A, script, budget=100)
+    runner.run()
+    runner, path, said = setup(TASK_B, script, budget=100)
+    runner.run()
+    assert said == []
+    assert "budget" in runner.board.why_not(runner.board.tasks["b"], 0)
+
+
+@pytest.mark.parametrize("agents", [{"scripts": 2, "workers": 1}, {"scripts": 1, "workers": 2}])
+def test_agents_work_at_the_same_time_and_their_work_is_joined(setup, repository, agents):
+    """Each one waits for the other, so in turns they would never finish."""
     script = (
-        "import pathlib, time\n"
-        "pathlib.Path('here.txt').touch()\n"
-        "while len(list(pathlib.Path('..').glob('*/here.txt'))) < 2: time.sleep(0.02)"
+        "import os, pathlib, time\n"
+        "name = os.path.basename(os.getcwd())\n"
+        "pathlib.Path('{shared}', name).touch()\n"
+        "while len(os.listdir('{shared}')) < 2: time.sleep(0.02)\n"
+        "open(name + '.txt', 'w').write('done')"
     )
-    note = "- [ ] a | A | python | p1 | 10\n- [ ] b | B | python | p1 | 10\n"
-    runner, path, _ = setup(note, script, script, timeout=20, max_attempts=1)
+    scripts = [script] * agents["scripts"]
+    runner, path, _ = setup(TASK_A + TASK_B, *scripts, timeout=20, workers=agents["workers"])
     runner.run()
     assert path.read_text("utf-8").count("[x]") == 2
+    names = git(repository, "ls-tree", "--name-only", "agents").split()
+    assert len([name for name in names if name.endswith(".txt")]) == 2
 
 
 def test_slow_agent_is_stopped_with_its_children(setup, tmp_path):
-    child = "import time; time.sleep(2); open('child.txt', 'w').close()"
+    child = "import time; time.sleep(2); open('{shared}/child.txt', 'w').close()"
     script = (
         "import subprocess, sys, time\n"
-        f"subprocess.Popen([sys.executable, '-c', {child!r}])\n"
+        f'subprocess.Popen([sys.executable, "-c", "{child}"])\n'
         "time.sleep(60)"
     )
-    runner, _, said = setup("- [ ] a | A | python | p1 | 10", script, timeout=1, max_attempts=1)
+    runner, _, said = setup(TASK_A, script, timeout=1, max_attempts=1)
     start = time.monotonic()
     runner.run()
     assert time.monotonic() - start < 10
-    assert said[-1] == "a: took too long. Blocked after 1 attempts"
+    assert said[-1] == "a: the agent did not finish (it took too long). Blocked after 1 tries"
     time.sleep(2)
-    assert not (tmp_path / "folder-0/child.txt").exists()
+    assert not (setup.shared / "child.txt").exists()
 
 
-def test_new_tasks_are_taken_while_it_runs(setup, tmp_path):
-    runner, path, _ = setup("- [ ] a | A | python | p1 | 10\n", WAIT_FOR_GO)
-    worker = threading.Thread(target=runner.run)
+WAIT = (
+    "import pathlib, time\n"
+    "while not pathlib.Path('{shared}/go').exists(): time.sleep(0.02)\n" + WRITE
+)
+
+
+def in_background(runner, watch=False):
+    worker = threading.Thread(target=runner.run, args=[watch], daemon=True)
     worker.start()
+    return worker
+
+
+def test_new_tasks_are_taken_while_it_runs(setup):
+    runner, path, _ = setup(TASK_A, WAIT)
+    worker = in_background(runner)
     wait_for(lambda: "[/] a" in path.read_text("utf-8"))
     with path.open("a", encoding="utf-8") as file:
-        file.write("- [ ] b | B | python | p1 | 10\n")
-    (tmp_path / "folder-0/go.txt").touch()
+        file.write(TASK_B)
+    (setup.shared / "go").touch()
     worker.join(20)
     assert path.read_text("utf-8").count("[x]") == 2
 
 
-def test_mistake_in_the_note_does_not_stop_the_work(setup, tmp_path):
-    runner, path, said = setup("- [ ] a | A | python | p1 | 10\n", WAIT_FOR_GO)
-    worker = threading.Thread(target=runner.run)
-    worker.start()
+def test_mistake_in_the_note_does_not_stop_the_work(setup):
+    runner, path, said = setup(TASK_A, WAIT)
+    worker = in_background(runner)
     wait_for(lambda: "[/] a" in path.read_text("utf-8"))
     with path.open("a", encoding="utf-8") as file:
         file.write("- [ ] b | half written\n")
     wait_for(lambda: any("line 2" in message for message in said))
-    (tmp_path / "folder-0/go.txt").touch()
+    (setup.shared / "go").touch()
     worker.join(20)
     assert "[x] a" in path.read_text("utf-8")
     assert sum("line 2" in message for message in said) == 1
 
 
-def test_finished_task_is_not_repeated_if_the_note_was_missing(setup, tmp_path):
-    runner, path, said = setup("- [ ] a | A | python | p1 | 10\n", f"{COUNT}\n{WAIT_FOR_GO}")
-    worker = threading.Thread(target=runner.run, args=[True], daemon=True)
-    worker.start()
-    wait_for(lambda: "[/] a" in path.read_text("utf-8"))
-    path.rename(tmp_path / "moved.md")
-    (tmp_path / "folder-0/go.txt").touch()
-    wait_for(lambda: "a: done" in said)
-    time.sleep(1.5)
-    (tmp_path / "moved.md").rename(path)
-    wait_for(lambda: "[x] a" in path.read_text("utf-8"))
-    time.sleep(1.5)
-    assert (tmp_path / "folder-0/runs.txt").read_text() == "x"
-
-
 def test_finished_task_is_not_repeated_if_its_status_cannot_be_saved(setup, tmp_path, monkeypatch):
-    runner, path, said = setup("- [ ] a | A | python | p1 | 10\n", COUNT)
+    runner, path, said = setup(TASK_A, WRITE)
     failures = iter([False, True, True])  # Saving [/] works, and saving [x] fails twice.
 
     def sometimes(*arguments):
@@ -199,52 +256,141 @@ def test_finished_task_is_not_repeated_if_its_status_cannot_be_saved(setup, tmp_
         return write_status(*arguments)
 
     monkeypatch.setattr("agent_dispatcher.runner.write_status", sometimes)
-    worker = threading.Thread(target=runner.run, args=[True], daemon=True)
-    worker.start()
+    in_background(runner, watch=True)
     wait_for(lambda: "[x] a" in path.read_text("utf-8"))
-    assert (tmp_path / "folder-0/runs.txt").read_text() == "x"
+    assert rows(tmp_path) == [("a", "done")]
     assert sum("in use" in message for message in said) == 1
+    runner._processes.stop_all()
+
+
+def test_work_that_is_being_added_when_it_stops_is_kept(setup, tmp_path, monkeypatch):
+    runner, path, said = setup(TASK_A, WRITE)
+    merging, stopped = threading.Event(), threading.Event()
+    merge = Workspace.merge
+
+    def slow_merge(*arguments):
+        merging.set()
+        stopped.wait(20)
+        return merge(*arguments)
+
+    def stop(*_arguments):
+        assert merging.wait(20)
+        threading.Timer(0.2, stopped.set).start()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Workspace, "merge", slow_merge)
+    monkeypatch.setattr("agent_dispatcher.runner.wait", stop)
+    with pytest.raises(KeyboardInterrupt):
+        runner.run()
+    assert rows(tmp_path) == [("a", "done")]
+    assert "[x] a" in path.read_text("utf-8")
+
+
+def test_two_dispatchers_cannot_use_the_same_folder(setup):
+    runner, path, _ = setup(TASK_A, WAIT)
+    worker = in_background(runner)
+    wait_for(lambda: "[/] a" in path.read_text("utf-8"))
+    with pytest.raises(AlreadyRunning):
+        Runner(path, runner.config).run()
+    (setup.shared / "go").touch()
+    worker.join(20)
+
+
+class TestRecovery:
+    """Each test builds what a crash leaves, and runs the dispatcher again."""
+
+    @pytest.fixture
+    def crashed(self, setup, repository, tmp_path):
+        state = tmp_path / "state"
+        state.mkdir()
+        self.history = History(state / "history.db")
+        self.workspace = Workspace(repository, "agents", state / "work" / "0")
+        self.workspace.prepare()
+        yield setup
+        self.history.close()
+
+    def test_attempt_in_the_middle_starts_again(self, crashed, tmp_path):
+        self.history.start("a", "agent-0", 10)
+        copy = self.workspace.open("00001-a")
+        runner, path, said = crashed(TASK_A.replace("[ ]", "[/]"), WRITE, max_attempts=1)
+        runner.run()
+        assert rows(tmp_path) == [("a", "interrupted"), ("a", "done")]
+        assert "[x]" in path.read_text("utf-8")
+        assert not copy.folder.exists()
+
+    def test_work_that_was_added_is_not_done_again(self, crashed, tmp_path):
+        attempt = self.history.start("a", "agent-0", 10)
+        copy = self.workspace.open("00001-a")
+        (copy.folder / "a.txt").write_text("", "utf-8")
+        self.workspace.commit(copy, "A", "agent-0")
+        merging = lambda commit: self.history.merging(attempt, commit)  # noqa: E731
+        self.workspace.merge(copy, "agent-0", lambda: None, merging)
+        runner, path, said = crashed(TASK_A.replace("[ ]", "[/]"), WRITE)
+        runner.run()
+        assert said == []
+        assert rows(tmp_path) == [("a", "done")]
+        assert "[x]" in path.read_text("utf-8")
+
+    def test_work_that_was_not_added_yet_starts_again(self, crashed, tmp_path):
+        attempt = self.history.start("a", "agent-0", 10)
+        copy = self.workspace.open("00001-a")
+        (copy.folder / "a.txt").write_text("", "utf-8")
+        self.workspace.commit(copy, "A", "agent-0")
+        self.history.merging(attempt, git(copy.folder, "rev-parse", "HEAD"))
+        runner, *_ = crashed(TASK_A.replace("[ ]", "[/]"), WRITE)
+        runner.run()
+        assert rows(tmp_path) == [("a", "interrupted"), ("a", "done")]
+
+    @pytest.mark.parametrize(("outcome", "box"), [(Outcome.DONE, "[x]"), (Outcome.BLOCKED, "[!]")])
+    def test_status_that_did_not_reach_the_note_is_written(self, crashed, outcome, box):
+        self.history.finish(self.history.start("a", "agent-0", 10), outcome)
+        runner, path, said = crashed(TASK_A.replace("[ ]", "[/]"), WRITE)
+        runner.run()
+        assert said == []
+        assert path.read_text("utf-8") == TASK_A.replace("[ ]", box)
+
+    def test_failed_attempts_are_remembered(self, crashed):
+        self.history.finish(self.history.start("a", "agent-0", 10), Outcome.FAILED, "it was late")
+        runner, path, said = crashed(TASK_A, "print('nothing')", max_attempts=2)
+        runner.run()
+        assert said[0] == "a: agent-0 started attempt 2"
+        assert "[!]" in path.read_text("utf-8")
+
+    def test_a_person_can_ask_for_a_finished_task_again(self, crashed):
+        self.history.finish(self.history.start("a", "agent-0", 10), Outcome.DONE)
+        runner, path, said = crashed(TASK_A, WRITE)
+        runner.run()
+        assert said[0] == "a: agent-0 started attempt 1"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows cannot send this signal to one program")
-@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM"])
-def test_stopping_it_frees_the_task(tmp_path, name):
-    (tmp_path / "work").mkdir()
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGKILL"])
+def test_stopping_the_program(repository, tmp_path, name):
+    """The task is free again, even if the program dies without a chance to say goodbye."""
     note = tmp_path / "tasks.md"
-    note.write_text("- [ ] a | A | python | p1 | 10\n", "utf-8")
-    (tmp_path / "sleep.py").write_text(SLEEP)
+    note.write_text(TASK_A, "utf-8")
+    started = tmp_path / "started"
+    (tmp_path / "agent.py").write_text(
+        f"import pathlib, time\nfirst = not pathlib.Path({str(started)!r}).exists()\n"
+        f"pathlib.Path({str(started)!r}).touch()\n"
+        "if first: time.sleep(60)\n"
+        "pathlib.Path('a.txt').touch()"
+    )
     (tmp_path / "agents.toml").write_text(
-        f"[agents.ada]\ncommand = ['{sys.executable}', '../sleep.py']\n"
-        "folder = 'work'\nskills = ['python']\nbudget = 100\n"
+        f"[agents.ada]\ncommand = [{json.dumps(sys.executable)}, '{{folder}}/agent.py']\n"
+        "repository = 'repository'\nskills = ['python']\ntokens_per_day = 100\n"
     )
-    process = subprocess.Popen(
-        [sys.executable, "-m", "agent_dispatcher.cli", "tasks.md"],
-        cwd=tmp_path,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    wait_for((tmp_path / "work/started.txt").exists)
+    command = [sys.executable, "-m", "agent_dispatcher.cli", "run"]
+    process = subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.PIPE, text=True)
+    wait_for(started.exists)
     process.send_signal(signal.Signals[name])
     output, _ = process.communicate(timeout=10)
-    assert "- a: can start" in output
-    assert process.returncode == 1
-    assert note.read_text("utf-8") == "- [ ] a | A | python | p1 | 10\n"
-
-
-def test_example_of_the_readme(tmp_path):
-    root = Path(__file__).parent.parent
-    shutil.copytree(root / "example", tmp_path / "example")
-    result = subprocess.run(
-        [sys.executable, "-m", "agent_dispatcher.cli", "tasks.md"],
-        cwd=tmp_path / "example",
-        capture_output=True,
-        text=True,
-    )
-    readme = (root / "README.md").read_text("utf-8")
-    shown = readme.split("```text\n")[1].split("```")[0]
-
-    def without_times(text):
-        return re.sub(r"^\d\d:\d\d:\d\d ", "", text, flags=re.MULTILINE)
-
-    assert without_times(result.stdout) == without_times(shown)
-    assert (result.returncode, result.stderr) == (1, "")
+    if name != "SIGKILL":
+        assert "- a: can start" in output
+        assert process.returncode == 1
+        assert note.read_text("utf-8") == TASK_A
+        assert not list((tmp_path / ".agent-dispatcher/work/0").iterdir())
+    again = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert "[x]" in note.read_text("utf-8")
+    assert "a.txt" in git(repository, "ls-tree", "--name-only", "agents")

@@ -25,3 +25,20 @@ jobs:
       - run: ruff check
       - run: ruff format --check
       - run: pytest
+
+  # The real programs, with a server that gives fixed answers. No account is used.
+  real-programs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --global @anthropic-ai/claude-code@2.1.354 @openai/codex@0.179.0 opencode-ai@1.19.6
+      - run: pip install -e ".[dev]"
+      - run: pytest tests/test_real_programs.py
+        env:
+          TEST_REAL_PROGRAMS: "1"

@@ -156,7 +156,7 @@ flowchart LR
 ![Share of the runs that each way solved, with each model](docs/evaluation/solved.svg)
 
 With the same limit of tokens, a team of a planner, a coder and a reviewer with a
-small model solved 36% of the runs. One agent with a larger model solved 78%.
+small model solved 35.8% of the runs. One agent with a larger model solved 78.3%.
 With the larger model, the roles did not clearly help, and they used more tokens.
 
 It also changed this tool. The small model copied its own discarded work, with the

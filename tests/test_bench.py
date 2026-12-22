@@ -143,10 +143,10 @@ def test_comparison_without_a_model(tmp_path):
     result = compare(tmp_path, *arguments)
     assert result.returncode == 0, result.stderr
     assert "SIMULATED" in result.stdout
-    assert "| none | one agent | 2 of 2 (100%) | 0 | 0 | 4 |" in result.stdout
-    assert "| none | self-review | 2 of 2 (100%) | 2 | 0 | 2 |" in result.stdout
-    assert "| none | plan first | 2 of 2 (100%) | 0 | 0 | 4 |" in result.stdout
-    assert "| none | team | 2 of 2 (100%) | 2 | 0 | 2 |" in result.stdout
+    assert "| none | one agent | 2 of 2 (100.0%) | 0 | 0 | 4 |" in result.stdout
+    assert "| none | self-review | 2 of 2 (100.0%) | 2 | 0 | 2 |" in result.stdout
+    assert "| none | plan first | 2 of 2 (100.0%) | 0 | 0 | 4 |" in result.stdout
+    assert "| none | team | 2 of 2 (100.0%) | 2 | 0 | 2 |" in result.stdout
 
     file = tmp_path / "bench-results/results.jsonl"
     [settings], runs = load([file])
@@ -191,7 +191,7 @@ def test_tokens_are_the_limit(tmp_path):
     result = compare(
         tmp_path, "--simulated", "--repeats", "1", "--tasks", "split", "--tokens", "1000"
     )
-    assert "| none | one agent | 0 of 1 (0%) | 0 | 0 | 1 |" in result.stdout
+    assert "| none | one agent | 0 of 1 (0.0%) | 0 | 0 | 1 |" in result.stdout
 
 
 @needs_sandbox
@@ -228,7 +228,9 @@ def test_every_pair_of_ways_is_compared():
     runs = {("m", way): [result_of("a", way == "team", way)] for way in WAYS}
     lines = differences(runs).splitlines()
     assert len(lines) == 10
-    assert lines[3] == "- m, team against one agent: +100 points (95 % interval: +100 to +100)"
+    assert (
+        lines[3] == "- m, team against one agent: +100.0 points (95 % interval: +100.0 to +100.0)"
+    )
 
 
 def test_a_small_team_is_compared_with_one_large_agent():
@@ -238,8 +240,8 @@ def test_a_small_team_is_compared_with_one_large_agent():
         ("large", "team"): [result_of("a", True)],
     }
     assert differences(runs).splitlines() == [
-        "- large, team against one agent: +0 points (95 % interval: +0 to +0)",
-        "- small, team against large, one agent: -100 points (95 % interval: -100 to -100)",
+        "- large, team against one agent: +0.0 points (95 % interval: +0.0 to +0.0)",
+        "- small, team against large, one agent: -100.0 points (95 % interval: -100.0 to -100.0)",
     ]
 
 
@@ -274,7 +276,7 @@ def test_summary_divides_all_the_tokens_between_the_solved_tasks():
         result_of("b", False, input=300, output=80, attempts=3),
     ]
     row = summary({("m", "team"): results}).splitlines()[-1]
-    assert row == "| m | team | 1 of 2 (50%) | 1 | 1 | 4 | 400 / 100 | 500 | 1 s |"
+    assert row == "| m | team | 1 of 2 (50.0%) | 1 | 1 | 4 | 400 / 100 | 500 | 1 s |"
 
 
 def test_results_are_json(tmp_path):
@@ -294,8 +296,8 @@ def test_charts_have_one_mark_for_each_way():
     for chart in (solved, tokens):
         ElementTree.fromstring(chart)  # It is valid, even with symbols in the names.
     assert solved.count("<circle") == 2
-    assert ">0%<" in solved
-    assert ">50%<" in solved
+    assert ">0.0%<" in solved
+    assert ">50.0%<" in solved
     assert ">1,500<" in tokens
     assert "None was solved" in tokens
 

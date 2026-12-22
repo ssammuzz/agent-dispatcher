@@ -65,7 +65,7 @@ def solved_chart(runs: Runs) -> str:
         return (
             f'<path class="interval" d="M{place(low):.1f} {y}H{place(high):.1f}"/>'
             f'<circle class="dot" cx="{place(share):.1f}" cy="{y}" r="6"/>'
-            + text(WIDTH - 20, y + 4.5, f"{share:.0%}", "", "end")
+            + text(WIDTH - 20, y + 4.5, f"{share:.1%}", "", "end")
         )
 
     parts, bottom = rows(runs, draw)
@@ -96,11 +96,11 @@ def tokens_chart(runs: Runs) -> str:
 
     parts, bottom = rows(runs, draw)
     head = [
-        text(20, 28, "Tokens for each solved task", "title"),
+        text(20, 28, "Tokens for each solved run", "title"),
         text(20, 48, "All the tokens, also those of the runs that failed.", "soft"),
     ]
     axis = f'<path class="grid" d="M{LEFT} {TOP}V{bottom}"/>'
-    return svg(bottom + 6, "Tokens that each way used for each solved task.", [*head, axis, *parts])
+    return svg(bottom + 6, "Tokens that each way used for each solved run.", [*head, axis, *parts])
 
 
 def main() -> None:

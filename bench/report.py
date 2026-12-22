@@ -67,7 +67,7 @@ def tokens_for_each_solved(results: list[Result]) -> float | None:
 def summary(runs: Runs) -> str:
     lines = [
         "| Model | Way | Solved | At the first try | Only the examples | Attempts"
-        " | Tokens in / out | Tokens for each solved task | Median time of the model |",
+        " | Tokens in / out | Tokens for each solved run | Median time of the model |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for (model, way), results in runs.items():
@@ -80,7 +80,7 @@ def summary(runs: Runs) -> str:
         price = tokens_for_each_solved(results)
         seconds = statistics.median(result.model_seconds for result in results)
         lines.append(
-            f"| {model} | {way} | {solved} of {len(results)} ({solved / len(results):.0%})"
+            f"| {model} | {way} | {solved} of {len(results)} ({solved / len(results):.1%})"
             f" | {first} | {partly} | {attempts} | {tokens_in:,} / {tokens_out:,}"
             f" | {f'{price:,.0f}' if price else '-'}"
             f" | {seconds:.0f} s |"
@@ -159,8 +159,8 @@ def differences(runs: Runs) -> str:
             change, low, high = difference(runs[first], runs[second])
             against = first[1] if first[0] == second[0] else ", ".join(first)
             lines.append(
-                f"- {', '.join(second)} against {against}: {change * 100:+.0f} points"
-                f" (95 % interval: {low * 100:+.0f} to {high * 100:+.0f})"
+                f"- {', '.join(second)} against {against}: {change * 100:+.1f} points"
+                f" (95 % interval: {low * 100:+.1f} to {high * 100:+.1f})"
             )
     return "\n".join(lines)
 

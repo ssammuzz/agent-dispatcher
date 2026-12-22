@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- The report of the evaluation, its charts and `bench/report.py` show percentages and points with one
+  decimal. No result changed.
+  [What changed in the report](docs/evaluation.md#changes-to-this-report).
+
 ## 0.6.0
 
 - [The first results with real models](docs/evaluation.md): 1,200 runs, with their data.

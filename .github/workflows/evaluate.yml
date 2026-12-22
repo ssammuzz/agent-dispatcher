@@ -47,7 +47,7 @@ jobs:
   compare:
     needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -68,8 +68,9 @@ jobs:
           sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           pip install --quiet -e .
       - run: |
+          export LD_LIBRARY_PATH="$PWD/llm/bin"
           llm/bin/llama-server --model "llm/$MODEL" --model-draft "llm/$DRAFT" --spec-type draft-mtp \
-            --spec-draft-n-max 3 --threads 4 --ctx-size 16384 --parallel 1 --reasoning off \
+            --spec-draft-n-max 3 --threads 4 --ctx-size 16384 --parallel 1 --cache-ram 0 --reasoning off \
             --host 127.0.0.1 --port 8080 > server.log 2>&1 &
           timeout 300 sh -c 'until curl --silent --fail http://127.0.0.1:8080/health; do sleep 2; done'
       - run: |
@@ -79,11 +80,9 @@ jobs:
             --tasks "${{ matrix.task }}"
       - if: always()
         run: |
-          echo "::group::Results"
-          cat bench-results/results.jsonl
-          echo "::endgroup::"
-          grep VmHWM "/proc/$(pgrep llama-server)/status"
+          cat bench-results/results.jsonl || true
           tail -n 20 server.log
+          grep VmHWM "/proc/$(pgrep llama-server)/status"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

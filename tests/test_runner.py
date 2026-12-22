@@ -149,6 +149,21 @@ def test_a_long_change_is_not_repeated_to_the_next_attempt(setup):
     assert "hello" not in second
 
 
+def test_an_agent_can_try_again_without_seeing_its_change(setup):
+    """A small model copies it again, with the same mistake."""
+    script = (
+        "import sys, os, pathlib\n"
+        "pathlib.Path('{shared}', os.path.basename(os.getcwd())).write_text(sys.stdin.read())\n"
+        "open('a.txt', 'w').write('hello')"
+    )
+    check = "raise SystemExit('Use a capital letter')"
+    runner, *_ = setup(TASK_A, script, check=check, max_attempts=2, show_discarded=False)
+    runner.run()
+    _, second = (path.read_text() for path in sorted(setup.shared.iterdir()))
+    assert "Use a capital letter" in second
+    assert "hello" not in second
+
+
 def test_task_is_blocked_and_the_next_one_waits(setup, tmp_path):
     note = TASK_A + "- [ ] b | B | python | p1 | 10 | after: a\n"
     runner, path, said = setup(note, "print('I changed nothing')", max_attempts=2)

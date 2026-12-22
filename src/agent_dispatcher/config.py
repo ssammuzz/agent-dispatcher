@@ -50,6 +50,8 @@ class AgentConfig:
     protected: tuple[str, ...] = ()
     # Only for the agent. The setup and the check run code that an agent could have written.
     secrets: Mapping[str, str] = field(default_factory=dict)
+    # After a failure, the next attempt sees the change that was discarded.
+    show_discarded: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +112,7 @@ def _agent(name: str, values: object, base: Path) -> AgentConfig:
         setup=_program(name, reader.words("setup", ())),
         check=_program(name, reader.words("check", ())),
         protected=reader.words("protected", ()),
+        show_discarded=reader.take("show_discarded", bool, True),
     )
     reader.finish()
     return agent

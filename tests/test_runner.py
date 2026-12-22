@@ -241,12 +241,25 @@ def in_background(runner, watch=False):
     return worker
 
 
+def add(note, text):
+    """Windows does not open the note in the instant when the dispatcher replaces it."""
+
+    def written():
+        try:
+            with note.open("a", encoding="utf-8") as file:
+                file.write(text)
+        except PermissionError:
+            return False
+        return True
+
+    wait_for(written)
+
+
 def test_new_tasks_are_taken_while_it_runs(setup):
     runner, path, _ = setup(TASK_A, WAIT)
     worker = in_background(runner)
     wait_for(lambda: "[/] a" in path.read_text("utf-8"))
-    with path.open("a", encoding="utf-8") as file:
-        file.write(TASK_B)
+    add(path, TASK_B)
     (setup.shared / "go").touch()
     worker.join(20)
     assert path.read_text("utf-8").count("[x]") == 2
@@ -256,8 +269,7 @@ def test_mistake_in_the_note_does_not_stop_the_work(setup):
     runner, path, said = setup(TASK_A, WAIT)
     worker = in_background(runner)
     wait_for(lambda: "[/] a" in path.read_text("utf-8"))
-    with path.open("a", encoding="utf-8") as file:
-        file.write("- [ ] b | half written\n")
+    add(path, "- [ ] b | half written\n")
     wait_for(lambda: any("line 2" in message for message in said))
     (setup.shared / "go").touch()
     worker.join(20)

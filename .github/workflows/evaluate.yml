@@ -81,7 +81,7 @@ jobs:
           python bench/compare.py --url http://127.0.0.1:8080/v1 --model qwen3.5-4b \
             --options '{"temperature": 0.7, "top_p": 0.8, "top_k": 20, "max_tokens": 3000}' \
             --server "llama.cpp ${LLAMA_CPP:0:7} on a GitHub runner, $MODEL, MTP draft" \
-            --tasks "${{ matrix.task }}" --first "${REPEATS% *}" --repeats "${REPEATS#* }"
+            --tasks "${{ matrix.task }}" --first "${REPEATS% *}" --repeats "${REPEATS#* }" --ways "clean retries"
         env:
           REPEATS: ${{ matrix.repeats }}
       - if: always()

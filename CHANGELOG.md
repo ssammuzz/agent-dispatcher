@@ -1,5 +1,13 @@
 # Changes
 
+## 0.6.0
+
+- [The first results with real models](docs/evaluation.md): 1,200 runs, with their data.
+- `show_discarded` says if the next attempt sees the discarded change. Local models do
+  not see it by default, because the small one copied it with the same mistake.
+- `bench/` has one more way of working, `clean retries`, and compares the ways of a small
+  model with one agent of a larger one. The charts show the solved runs and the tokens.
+
 ## 0.5.0
 
 - Security: the check and the setup no longer get the variables of `environment`.

@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 import pytest
 from cases import failures
-from chart import tasks_chart, tokens_chart
+from chart import solved_chart, tokens_chart
 from chat_server import ChatServer
 from compare import TASKS, Settings, fixed_answer, run_task
 from judge import HERE, cases, judge
@@ -152,7 +152,13 @@ def test_comparison_without_a_model(tmp_path):
     [settings], runs = load([file])
     assert settings["answers"] == "simulated"
     # The first answer is always wrong. One agent needs another attempt, and the others a review.
-    expected = [("one agent", 2, 2), ("self-review", 1, 3), ("plan first", 2, 4), ("team", 1, 4)]
+    expected = [
+        ("one agent", 2, 2),
+        ("clean retries", 2, 2),
+        ("self-review", 1, 3),
+        ("plan first", 2, 4),
+        ("team", 1, 4),
+    ]
     for way, attempts, calls in expected:
         assert [(run.attempts, run.calls) for run in runs["none", way]] == [(attempts, calls)] * 2
 
@@ -221,8 +227,20 @@ def test_difference_counts_tasks_and_not_repeats():
 def test_every_pair_of_ways_is_compared():
     runs = {("m", way): [result_of("a", way == "team", way)] for way in WAYS}
     lines = differences(runs).splitlines()
-    assert len(lines) == 6
-    assert lines[2].startswith("- m, team against one agent: +100% of the tasks solved")
+    assert len(lines) == 10
+    assert lines[3] == "- m, team against one agent: +100 points (95 % interval: +100 to +100)"
+
+
+def test_a_small_team_is_compared_with_one_large_agent():
+    runs = {
+        ("small", "team"): [result_of("a", False)],
+        ("large", "one agent"): [result_of("a", True)],
+        ("large", "team"): [result_of("a", True)],
+    }
+    assert differences(runs).splitlines() == [
+        "- large, team against one agent: +0 points (95 % interval: +0 to +0)",
+        "- small, team against large, one agent: -100 points (95 % interval: -100 to -100)",
+    ]
 
 
 def test_reviews_are_judged():
@@ -267,16 +285,26 @@ def test_results_are_json(tmp_path):
     ).keys()
 
 
-def test_charts_have_one_mark_for_each_run():
-    ways = {"one agent": [False, True], "team": [True, True]}
+def test_charts_have_one_mark_for_each_way():
     runs = {
-        ("a <model>", way): [
-            result_of("split", solved, way, input=100 * number)
-            for number, solved in enumerate(results)
-        ]
-        for way, results in ways.items()
+        ("a <model>", "one agent"): [result_of("a", False, input=90), result_of("b", False)],
+        ("a <model>", "team"): [result_of("a", True, input=1500), result_of("b", False)],
     }
-    for chart in (tasks_chart(runs), tokens_chart(runs)):
+    solved, tokens = solved_chart(runs), tokens_chart(runs)
+    for chart in (solved, tokens):
         ElementTree.fromstring(chart)  # It is valid, even with symbols in the names.
-        assert chart.count("<circle") == 4 + 2  # Two more explain the marks.
-        assert chart.count("mark solved") == 3 + 1
+    assert solved.count("<circle") == 2
+    assert ">0%<" in solved
+    assert ">50%<" in solved
+    assert ">1,500<" in tokens
+    assert "None was solved" in tokens
+
+
+def test_the_published_results_are_complete():
+    settings, runs = load(sorted((HERE / "results").glob("*/results.jsonl")))
+    assert [setting["answers"] for setting in settings] == ["real", "real"]
+    assert len(runs) == 2 * len(WAYS)
+    everything = {(task, repeat) for task in TASKS for repeat in range(1, 11)}
+    for results in runs.values():
+        assert len(results) == len(everything)
+        assert {(result.task, result.repeat) for result in results} == everything

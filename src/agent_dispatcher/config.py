@@ -50,6 +50,8 @@ class AgentConfig:
     protected: tuple[str, ...] = ()
     # Only for the agent. The setup and the check run code that an agent could have written.
     secrets: Mapping[str, str] = field(default_factory=dict)
+    # After a failure, the next attempt sees the change that was discarded.
+    show_discarded: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +94,7 @@ def _agent(name: str, values: object, base: Path) -> AgentConfig:
     reader = _Reader(name, values)
     # So a check can live where the agent cannot change it.
     reader.replace(FOLDER, str(base))
+    is_local = reader.values.get("agent") == "local"
     adapter, command = _command(reader)
     repository = (base / reader.take("repository", str)).resolve()
     if not repository.is_dir() or not is_repository(repository):
@@ -110,6 +113,8 @@ def _agent(name: str, values: object, base: Path) -> AgentConfig:
         setup=_program(name, reader.words("setup", ())),
         check=_program(name, reader.words("check", ())),
         protected=reader.words("protected", ()),
+        # Small models copy the discarded change, with the same mistake. See docs/evaluation.md.
+        show_discarded=reader.take("show_discarded", bool, not is_local),
     )
     reader.finish()
     return agent

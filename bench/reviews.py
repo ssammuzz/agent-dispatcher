@@ -1,11 +1,12 @@
 """Finds out if the reviews helped, from everything that the agents wrote.
 
-    python bench/reviews.py bench/results/qwen3.5-4b/attempts.jsonl
+    python bench/reviews.py bench/results/qwen3.5-4b/attempts.jsonl.gz
 
 Each line of the file is one attempt. This runs the program from before the review and the one
 from after it with all the cases, in the sandbox, and compares that with what the review said.
 """
 
+import gzip
 import json
 import sys
 import tempfile
@@ -56,7 +57,7 @@ def reviews(attempts: Iterable[dict], trusted: bool = False) -> dict[str, Counte
 
 
 def main() -> None:
-    lines = Path(sys.argv[1]).read_text("utf-8").splitlines()
+    lines = gzip.decompress(Path(sys.argv[1]).read_bytes()).decode().splitlines()
     counts = reviews(map(json.loads, lines))
     print(f"| The program of each attempt | {' | '.join(counts)} |")
     print(f"| --- |{' --- |' * len(counts)}")

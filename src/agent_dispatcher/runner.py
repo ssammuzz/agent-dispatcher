@@ -138,13 +138,13 @@ class Runner:
                 id = self._history.start(task.id, agent.name, task.tokens)
                 logs = self.config.state / "logs" / f"{id:05}-{task.id}"
                 logs.mkdir()
-                attempt = Attempt(id, number, agent, task, self._prompt(task), logs)
+                attempt = Attempt(id, number, agent, task, self._prompt(task, agent), logs)
                 self._unsaved[task.id] = task.status
                 self.say(f"{task.id}: {agent.name} started attempt {number}")
                 working[pool.submit(self._work, attempt)] = attempt
         self._save_statuses()
 
-    def _prompt(self, task: Task) -> str:
+    def _prompt(self, task: Task, agent: AgentConfig) -> str:
         """The task and, after a failure, what went wrong. Without it, agents repeat it."""
         prompt = f"{task.title}\n\n{task.details}".strip() + "\n"
         failure = self._history.last_failure(task.id)
@@ -154,8 +154,9 @@ class Runner:
         logs = self.config.state / "logs" / f"{failure['id']:05}-{task.id}"
         if text := _read(logs / "check.log"):
             prompt += f"The end of its output:\n\n{text[-CHECK_CHARACTERS:]}\n"
+        text = _read(logs / "change.diff") if agent.show_discarded else ""
         # A long change would cost more to read than to write again.
-        if (text := _read(logs / "change.diff")) and len(text) <= CHANGE_CHARACTERS:
+        if text and len(text) <= CHANGE_CHARACTERS:
             prompt += f"\nThis was the discarded change. It is not in the files now:\n\n{text}\n"
         return prompt
 

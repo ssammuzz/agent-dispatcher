@@ -1,4 +1,4 @@
-"""Compares one agent, one that checks its own work, one with a planner, and a team of three.
+"""Compares one agent, two variations of it, one with a planner, and a team of three.
 
 All of them use the same model and have the same limit of tokens.
 
@@ -33,7 +33,7 @@ from agent_dispatcher.workspace import delete
 HERE = Path(__file__).resolve().parent
 PROJECT = tomllib.loads((HERE.parent / "pyproject.toml").read_text("utf-8"))["project"]
 TASKS = tomllib.loads((HERE / "tasks.toml").read_text("utf-8"))
-ARGUMENTS = dict(zip(WAYS, ([], ["--self-review"], ["--plan"], ["--team"]), strict=True))
+ARGUMENTS = dict(zip(WAYS, ([], [], ["--self-review"], ["--plan"], ["--team"]), strict=True))
 # Enough to start another attempt while there are tokens left.
 ESTIMATE = 1000
 
@@ -112,6 +112,7 @@ def config_for(settings: Settings, way: str, repeat: int) -> str:
         "repository": "repository",
         "skills": ["code"],
         "tokens_per_day": settings.tokens,
+        "show_discarded": way != "clean retries",
         "check": [sys.executable, str(HERE / "judge.py"), "{task}", "visible", *trusted],
     }
     if "LOCAL_MODEL_KEY" in os.environ:

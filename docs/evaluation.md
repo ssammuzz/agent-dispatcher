@@ -194,7 +194,7 @@ mistake.
   58 points more. It is not only the size: it is also a newer generation, adjusted by
   another company, with another precision and another server.
 - **Architecture.** Between the best and the worst way there were 16 points with the
-  small model and 6 with the larger one.
+  small model and 7 with the larger one.
 - **Hardware.** It changes the time, and here it cannot be separated from the model. The
   small model took 45 to 101 s for each question on processors without a GPU, and the
   larger one 4 to 6 s on the Dell machine. That does not mean that the larger model is
